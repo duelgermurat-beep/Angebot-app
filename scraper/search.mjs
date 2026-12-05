@@ -307,6 +307,20 @@ async function angebotsSeiten(leafletId) {
   return seiten;
 }
 
+async function probe2(o) {
+  const offerId = o.id.replace('mg-', '');
+  const { apiKey, clientKey } = await marktguruKeys();
+  const api = { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' };
+  const z = '89407';
+  for (const u of [`${MG_API}/offers/${offerId}?as=web`, `${MG_API}/offers/${offerId}?as=web&zipCode=${z}`,
+    `${MG_API}/offers/search?as=mobile&limit=1&q=red%20bull%20organics&zipCode=${z}`,
+    `${MG_API}/leaflets?as=web&zipCode=${z}&limit=3`, `${MG_API}/leafletflights?as=web&zipCode=${z}&limit=3`,
+    `${MG_API}/retailers/${o.marktSlug}/leaflets?as=web&zipCode=${z}`, `${MG_API}/retailers/127093?as=web&zipCode=${z}`,
+    `${MG_API}/stores/search?as=web&zipCode=${z}&limit=2`, `${MG_API}/flights/search?as=web&zipCode=${z}&limit=3`, `${MG_API}/leaflets/flights?as=web&zipCode=${z}&limit=3`]) {
+    try { const r = await fetch(u, { headers: api, signal: AbortSignal.timeout(15000) }); const t = await r.text(); dbg(`P2 ${r.status} ${u}: ${short(t, 900)}`); } catch (e) { dbg(`P2 FEHLER ${u}: ${e.message}`); }
+  }
+}
+
 async function prospektLinks(angebote) {
   for (const o of angebote) {
     if (o.quelle !== 'marktguru' || !o.marktSlug) continue;
@@ -322,6 +336,7 @@ async function prospektLinks(angebote) {
     const passt = sortiert.find(deckt) || sortiert.find((p) => ueberlappt(p) && !p.abgelaufen);
     if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
     // Prospekt suchen, der genau dieses Angebot enthält, und direkt dessen Seite öffnen
+    if (DEBUG && o.markt === 'EDEKA' && !probe2.done) { probe2.done = true; dbg(`EDEKA-Kandidaten: ${sortiert.filter(ueberlappt).map((p) => p.id).join(',')}`); await probe2(o); }
     const offerId = o.id.replace('mg-', '');
     for (const p of sortiert.filter(ueberlappt).slice(0, 12)) {
       const seiten = await angebotsSeiten(p.id);
