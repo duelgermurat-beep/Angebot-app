@@ -123,11 +123,6 @@ async function marktguruKeys() {
       if (k) { mgKeys = k; break; }
     } catch { /* weiter */ }
   }
-  if (DEBUG) {
-    const uniq = (re) => [...new Set([...html.matchAll(re)].map((m) => m[0]))].slice(0, 8);
-    dbg('Bild-URLs auf Startseite:', uniq(/https?:\/\/[a-z0-9.-]*(?:cdn|img|image)[a-z0-9.-]*\/[^"'\s)]+/gi));
-    dbg('Links auf Startseite:', uniq(/href="\/(?:offers?|angebote?|leaflets?|prospekte?|o|l|p)\/[^"]+"/gi));
-  }
   if (!mgKeys) {
     // Notfalls direkt im HTML suchen
     const a = html.match(/"apiKey"\s*:\s*"([^"]+)"/);
@@ -165,9 +160,10 @@ function mgOffer(o) {
     markt: first(adv?.name, adv?.uniqueName, ''),
     von: toDay(first(val?.from, o.validFrom)),
     bis: toDay(first(val?.to, o.validTo)),
-    bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/medium.webp` : null,
-    link: id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
-    prospektId: o.leafletFlightId ?? null,
+    bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/large.jpg` : null,
+    // Link zum Prospekt (Blätterkatalog); ohne Prospekt-ID zur Angebotsseite
+    link: o.leafletFlightId ? `https://www.marktguru.de/leaflets/${o.leafletFlightId}/page/1` : id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
+    angebotLink: id ? `https://www.marktguru.de/offers/${id}` : null,
   };
 }
 
