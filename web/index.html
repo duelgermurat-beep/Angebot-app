@@ -212,7 +212,7 @@ function renderOffers(data) {
   let html = '';
   if (data.fehler?.length) html += `<div class="note err">⚠️ Letzte Suche mit Problemen:<br>${data.fehler.map(esc).join('<br>')}</div>`;
   if (!list.length) {
-    html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste Suche läuft automatisch morgen früh.' : 'Es wurde noch nicht gesucht.'}</div>`;
+    html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste automatische Suche läuft am Sonntagabend – oder jetzt unter Einstellungen › „Jetzt suchen“.' : 'Es wurde noch nicht gesucht.'}</div>`;
   } else {
     const groups = {};
     for (const o of list) (groups[o.suchbegriff || 'Treffer'] ||= []).push(o);

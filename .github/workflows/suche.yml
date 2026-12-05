@@ -2,10 +2,9 @@ name: Angebote suchen
 
 on:
   schedule:
-    # Zwei Zeitpunkte als Absicherung (GitHub lässt geplante Läufe manchmal ausfallen).
-    # Das Script sucht trotzdem höchstens einmal pro Tag.
-    - cron: '23 5 * * *'
-    - cron: '23 11 * * *'
+    # Einmal pro Woche: sonntags 17:23 UTC (18:23 Uhr Winterzeit, 19:23 Uhr Sommerzeit),
+    # wenn die Prospekte für die neue Woche online sind.
+    - cron: '23 17 * * 0'
   workflow_dispatch:
     inputs:
       force:
