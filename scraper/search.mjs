@@ -222,6 +222,7 @@ async function marktguruSuche(query, plz) {
     dbg('Felder des 1. Ergebnisses:', Object.keys(list[0]).join(', '));
     dbg('1. Ergebnis roh:', short(list[0], 4000));
   }
+  if (DEBUG) for (const o of list) dbg(`roh: ${o.advertisers?.[0]?.name} | ${o.brand?.name} ${o.product?.name} | ${o.price} € | qty=${o.quantity} vol=${o.volume} unit=${o.unit?.shortName} ref=${o.referencePrice} | ${String(o.description || '').slice(0, 160)}`);
   if (DEBUG && list[0]) await pruefeUrls(list[0]);
   return list.map(mgOffer);
 }
