@@ -43,7 +43,8 @@
   .market { display: inline-block; background: var(--accent-2); color: var(--accent); font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 99px; }
   .valid { color: var(--muted); font-size: 13px; }
   .link { font-size: 13px; color: var(--accent); }
-  .group { margin-top: 18px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .4px; }
+  .group { margin: 22px 2px 0; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .group .count { background: var(--accent-2); color: var(--accent); font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 99px; }
   .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
   .note { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
   .note.err { color: var(--warn); }
@@ -215,10 +216,16 @@ function renderOffers(data) {
   if (!list.length) {
     html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste automatische Suche läuft am Sonntagabend – oder oben auf „Jetzt suchen“ tippen.' : 'Es wurde noch nicht gesucht.'}</div>`;
   } else {
+    // nach Supermarkt gruppieren (Groß-/Kleinschreibung egal), Märkte alphabetisch, darin nach Preis
     const groups = {};
-    for (const o of list) (groups[o.suchbegriff || 'Treffer'] ||= []).push(o);
-    for (const [g, items] of Object.entries(groups)) {
-      html += `<div class="group">${esc(g)}</div>`;
+    for (const o of list) {
+      const key = String(o.markt || 'Sonstige').trim().toLowerCase();
+      (groups[key] ||= { name: o.markt || 'Sonstige', items: [] }).items.push(o);
+    }
+    const sorted = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
+    for (const { name: g, items } of sorted) {
+      items.sort((a, b) => (a.preis ?? 999) - (b.preis ?? 999));
+      html += `<div class="group">${esc(g)}<span class="count">${items.length}</span></div>`;
       for (const o of items) {
         const startet = o.von && o.von > tag;
         html += `<a class="offer" href="${esc(o.link)}" target="_blank" rel="noopener">
@@ -228,7 +235,7 @@ function renderOffers(data) {
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
             <div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>
-            <div class="row"><span class="market">${esc(o.markt)}</span><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
+            <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
           </div></a>`;
       }
