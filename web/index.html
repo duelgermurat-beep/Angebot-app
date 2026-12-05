@@ -248,7 +248,7 @@ function renderOffers(data) {
             ${`<div class="row"><span class="price">${euro(o.preis)}</span>${o.stueckPreis != null ? `<span class="per">= ${euro(o.stueckPreis)}/Stück</span>` : ''}${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}</div>`
               + (o.gebinde || o.grundpreis ? `<div class="row">${o.gebinde ? `<span class="pack">${esc(o.gebinde)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>` : '')}
             <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
-            <div class="row"><span class="link">Zum Prospekt ›</span></div>
+            <div class="row"><span class="link">Zum Prospekt${o.prospektSeite ? ` · S. ${o.prospektSeite}` : ''} ›</span></div>
           </div></a>`;
       }
     }
