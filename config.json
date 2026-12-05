@@ -1,11 +1,24 @@
 {
-  "plz": "10178",
+  "plz": "89407",
   "stadt": "Berlin",
   "ntfyTopic": "angebotsalarm-murat-k7x2q9",
-  "maerkte": [],
+  "maerkte": [
+    "Aldi Süd",
+    "Lidl",
+    "Kaufland",
+    "Rewe",
+    "Edeka",
+    "Netto",
+    "Penny",
+    "Trinkgut"
+  ],
   "produkte": [
     {
       "name": "Pepsi Zero",
+      "maxPreis": null
+    },
+    {
+      "name": "red bull",
       "maxPreis": null
     }
   ]
