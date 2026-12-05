@@ -123,6 +123,11 @@ async function marktguruKeys() {
       if (k) { mgKeys = k; break; }
     } catch { /* weiter */ }
   }
+  if (DEBUG) {
+    const uniq = (re) => [...new Set([...html.matchAll(re)].map((m) => m[0]))].slice(0, 8);
+    dbg('Bild-URLs auf Startseite:', uniq(/https?:\/\/[a-z0-9.-]*(?:cdn|img|image)[a-z0-9.-]*\/[^"'\s)]+/gi));
+    dbg('Links auf Startseite:', uniq(/href="\/(?:offers?|angebote?|leaflets?|prospekte?|o|l|p)\/[^"]+"/gi));
+  }
   if (!mgKeys) {
     // Notfalls direkt im HTML suchen
     const a = html.match(/"apiKey"\s*:\s*"([^"]+)"/);
@@ -139,6 +144,11 @@ async function marktguruKeys() {
 
 const first = (...v) => v.find((x) => x !== undefined && x !== null && x !== '');
 
+function mitMarke(marke, name) {
+  if (!marke) return name;
+  return norm(name).includes(norm(marke)) ? name : `${marke} ${name}`.trim();
+}
+
 function mgOffer(o) {
   const adv = Array.isArray(o.advertisers) ? o.advertisers[0] : o.advertiser;
   const val = Array.isArray(o.validityDates) ? o.validityDates[0] : o.validity || {};
@@ -147,7 +157,7 @@ function mgOffer(o) {
     id: `mg-${id}`,
     quelle: 'marktguru',
     marke: first(o.brand?.name, ''),
-    produkt: first(o.product?.name, o.title, o.name, ''),
+    produkt: mitMarke(o.brand?.name, first(o.product?.name, o.title, o.name, '')),
     beschreibung: first(o.description, ''),
     preis: typeof o.price === 'number' ? o.price : o.price ? Number(o.price) : null,
     alterPreis: first(o.oldPrice, o.regularPrice, null),
@@ -157,6 +167,7 @@ function mgOffer(o) {
     bis: toDay(first(val?.to, o.validTo)),
     bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/medium.webp` : null,
     link: id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
+    prospektId: o.leafletFlightId ?? null,
   };
 }
 
@@ -176,7 +187,27 @@ async function marktguruSuche(query, plz) {
     dbg('Felder des 1. Ergebnisses:', Object.keys(list[0]).join(', '));
     dbg('1. Ergebnis roh:', short(list[0], 4000));
   }
+  if (DEBUG && list[0]) await pruefeUrls(list[0]);
   return list.map(mgOffer);
+}
+
+async function pruefeUrls(o) {
+  const id = o.id, lf = o.leafletFlightId;
+  const urls = [
+    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/medium.webp`,
+    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/small.jpg`,
+    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/large.jpg`,
+    `https://www.marktguru.de/offers/${id}`,
+    `https://www.marktguru.de/angebote/${id}`,
+    `https://www.marktguru.de/leaflets/${lf}`,
+    `https://www.marktguru.de/leaflets/${lf}/page/1`,
+  ];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, { headers: { 'user-agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+      dbg(`URL-Test ${r.status} ${r.headers.get('content-type') || ''} ${r.headers.get('location') ? '→ ' + r.headers.get('location') : ''} ${u}`);
+    } catch (e) { dbg(`URL-Test FEHLER ${u}: ${e.message}`); }
+  }
 }
 
 // ---------- Quelle 2: kaufda (Ersatz) ----------

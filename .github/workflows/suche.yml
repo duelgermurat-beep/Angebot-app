@@ -52,7 +52,7 @@ jobs:
           curl -sS -H "Title: Angebotsalarm Test" -d "Testnachricht vom GitHub-Workflow $(date -u +%FT%TZ)" "https://ntfy.sh/$TOPIC"
           echo
           echo "Nachrichten im ntfy-Cache (letzte 10 min):"
-          curl -sS "https://ntfy.sh/$TOPIC/json?poll=1&since=10m"
+          sleep 2; curl -sS "https://ntfy.sh/$TOPIC/json?poll=1&since=all"
 
       - name: Suche
         env:
