@@ -281,6 +281,7 @@ async function prospekteVon(slug) {
       const idm = li.match(/\/leaflets\/(\d+)\/images/);
       const dm = li.match(/Gültig:<\/dt>\s*<dd>\s*(\d{1,2})\.(\d{1,2})\.\s*-\s*(\d{1,2})\.(\d{1,2})\./);
       if (!idm || !dm) continue;
+      if (!li.includes(`href="/rp/${slug}-prospekte"`)) continue; // nur Prospekte dieses Marktes
       liste.push({ id: idm[1], von: [dm[2], dm[1]], bis: [dm[4], dm[3]], text: `${dm[1]}.${dm[2]}.-${dm[3]}.${dm[4]}.`, abgelaufen: /^expired/.test(li) });
     }
     dbg(`Prospekte ${slug}: ${liste.length ? liste.map((x) => `${x.id} (${x.text})`).join(', ') : 'keine gefunden'}`);
@@ -296,9 +297,12 @@ async function prospektLinks(angebote) {
     if (!liste.length) continue;
     const key = (p) => `${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}`;
     // passender Zeitraum (Monat-Tag-Vergleich; Jahreswechsel: dann gilt der erste Prospekt)
-    const passt = liste.find((p) => key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis) && !p.abgelaufen)
-      || liste.find((p) => key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis))
-      || liste.find((p) => key(p.bis) >= mmtt(o.von) && key(p.von) <= mmtt(o.bis) && !p.abgelaufen);
+    const tage = (p) => { const v = new Date(`2000-${key(p.von)}`), b = new Date(`2000-${key(p.bis)}`); return (b - v) / 864e5; };
+    const deckt = (p) => key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis);
+    const ueberlappt = (p) => key(p.bis) >= mmtt(o.von) && key(p.von) <= mmtt(o.bis);
+    // kürzester passender Zeitraum gewinnt (Wochenprospekt vor Monatsprospekt), nicht abgelaufene zuerst
+    const sortiert = [...liste].sort((x, y) => (x.abgelaufen - y.abgelaufen) || (tage(x) - tage(y)));
+    const passt = sortiert.find(deckt) || sortiert.find((p) => ueberlappt(p) && !p.abgelaufen);
     if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
   }
 }
