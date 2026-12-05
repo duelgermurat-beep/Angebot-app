@@ -84,6 +84,8 @@
 
 <main>
   <div id="view-offers">
+    <button class="primary" id="run" type="button">🔍 Jetzt suchen</button>
+    <p class="hint" id="runInfo"></p>
     <div id="offers"></div>
   </div>
 
@@ -122,8 +124,6 @@
     <p class="hint">Fine-grained Token, nur für dieses Repository, Berechtigungen „Contents: Read and write“ und „Actions: Read and write“. Er wird nur auf diesem Gerät gespeichert. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Token erstellen</a></p>
 
     <button class="primary" id="save" type="button">Speichern</button>
-    <button class="secondary" id="run" type="button">Jetzt suchen</button>
-    <p class="hint" id="runInfo"></p>
   </div>
 </main>
 
@@ -205,6 +205,7 @@ async function loadOffers() {
 }
 
 function renderOffers(data) {
+  lastStand = data.aktualisiert || null;
   const tag = heute();
   const list = (data.angebote || []).filter((o) => !o.bis || o.bis >= tag); // Abgelaufene ausblenden
   const when = data.aktualisiert ? new Date(data.aktualisiert).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
@@ -212,7 +213,7 @@ function renderOffers(data) {
   let html = '';
   if (data.fehler?.length) html += `<div class="note err">⚠️ Letzte Suche mit Problemen:<br>${data.fehler.map(esc).join('<br>')}</div>`;
   if (!list.length) {
-    html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste automatische Suche läuft am Sonntagabend – oder jetzt unter Einstellungen › „Jetzt suchen“.' : 'Es wurde noch nicht gesucht.'}</div>`;
+    html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste automatische Suche läuft am Sonntagabend – oder oben auf „Jetzt suchen“ tippen.' : 'Es wurde noch nicht gesucht.'}</div>`;
   } else {
     const groups = {};
     for (const o of list) (groups[o.suchbegriff || 'Treffer'] ||= []).push(o);
@@ -227,7 +228,7 @@ function renderOffers(data) {
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
             <div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>
-            <div class="row"><span class="market">${esc(o.markt)}</span><span class="valid">${startet ? 'ab ' + datum(o.von) + ' · ' : ''}gültig ${datum(o.von)} – ${datum(o.bis)}</span></div>
+            <div class="row"><span class="market">${esc(o.markt)}</span><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
           </div></a>`;
       }
@@ -315,19 +316,27 @@ async function save() {
   }
 }
 
+let lastStand = null;
 async function runNow() {
   const btn = $('#run');
   try {
-    if (!token()) throw new Error('Erst Token eintragen und speichern');
-    btn.disabled = true;
+    if (!token()) { show('settings'); throw new Error('Bitte zuerst unten den GitHub-Token eintragen und speichern'); }
+    btn.disabled = true; btn.textContent = '⏳ Suche läuft …';
+    const vorher = lastStand;
     await gh('/actions/workflows/suche.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { force: 'true' } }) });
-    toast('Suche gestartet – dauert ca. 1–2 Minuten');
-    $('#runInfo').textContent = 'Suche läuft … Angebote werden danach automatisch neu geladen.';
-    setTimeout(async () => { await loadOffers(); $('#runInfo').textContent = ''; }, 120000);
+    $('#runInfo').textContent = 'Dauert ca. 1–2 Minuten. Die Angebote werden danach automatisch neu geladen.';
+    // alle 15 s nachsehen, ob neue Ergebnisse da sind (max. 5 Minuten)
+    const start = Date.now();
+    while (Date.now() - start < 300000) {
+      await new Promise((r) => setTimeout(r, 15000));
+      await loadOffers();
+      if (lastStand && lastStand !== vorher) { toast('Suche abgeschlossen ✓'); break; }
+    }
   } catch (e) {
     toast(e.message, 4500);
   } finally {
-    setTimeout(() => (btn.disabled = false), 5000);
+    btn.disabled = false; btn.textContent = '🔍 Jetzt suchen';
+    $('#runInfo').textContent = '';
   }
 }
 
