@@ -24,6 +24,14 @@
     {
       "name": "Haribo",
       "maxPreis": null
+    },
+    {
+      "name": "Cola",
+      "maxPreis": 0.8
+    },
+    {
+      "name": "Fanta",
+      "maxPreis": 0.8
     }
   ]
 }
