@@ -280,6 +280,11 @@ async function prospekteVon(slug) {
       const d = m[2].match(/(\d{1,2})\.(\d{1,2})\.(?:\d{2,4})?\s*-\s*(\d{1,2})\.(\d{1,2})\./);
       liste.push({ id: m[1], von: d ? [d[2], d[1]] : null, bis: d ? [d[4], d[3]] : null, text: m[2] });
     }
+    if (DEBUG && !liste.length) {
+      const i = h.indexOf('/leaflets/');
+      dbg(`rp-Seite ${slug}: HTTP ${r.status}, ${h.length} Zeichen, Titel=${(h.match(/<title>([^<]*)/) || [])[1]}, /leaflets/-Vorkommen=${h.split('/leaflets/').length - 1}`);
+      dbg(`rp-Ausschnitt: ${i >= 0 ? h.slice(i - 200, i + 1500) : h.slice(0, 1500)}`);
+    }
     dbg(`Prospekte ${slug}: ${liste.length ? liste.map((x) => `${x.id} (${x.text})`).join(', ') : 'keine gefunden'}`);
   } catch (e) { dbg(`Prospekte ${slug}: ${e.message}`); }
   prospektCache.set(slug, liste);
