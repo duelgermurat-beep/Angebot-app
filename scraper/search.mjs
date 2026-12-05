@@ -69,7 +69,8 @@ function abstand(a, b) {
 // erlaubte Fehler: kurze Wörter (bis 2 Zeichen) exakt, ab 3 Zeichen 1 Fehler, ab 7 Zeichen 2 Fehler
 const toleranz = (w) => (w.length >= 7 ? 2 : w.length >= 3 ? 1 : 0);
 // Tippfehler nur, wenn der erste Buchstabe stimmt (sonst wäre z. B. Fanta = Santa)
-const aehnlich = (w, menge) => menge.has(w) || [...menge].some((x) => x[0] === w[0] && abstand(w, x) <= toleranz(w));
+// ohne = Wörter, die nicht als Tippfehler-Ziel zählen (die anderen Wörter der Eingabe: "coca" darf nicht "cola" sein)
+const aehnlich = (w, menge, ohne = new Set()) => menge.has(w) || [...menge].some((x) => !ohne.has(x) && x[0] === w[0] && abstand(w, x) <= toleranz(w));
 
 // Wörter eines Textes plus zusammengezogene Nachbarpaare ("red bull" -> auch "redbull")
 function wortMenge(text) {
@@ -88,12 +89,13 @@ export function passt(query, offer) {
   const kopf = wortMenge(`${offer.marke} ${offer.produkt}`);
   const alles = new Set([...kopf, ...wortMenge(offer.beschreibung)]);
   const qJoined = q.join('');
+  const andere = (w) => new Set(q.filter((x) => x !== w));
   // ganze Eingabe zusammengeschrieben passt zu einem Wort(-paar) im Kopf, z. B. "redbull"
   if (aehnlich(qJoined, kopf)) return true;
   // erstes Wort = Marke; falls die Marke aus zwei Wörtern besteht, auch die ersten beiden zusammen
-  const markeOk = aehnlich(q[0], kopf) || (q.length > 1 && aehnlich(q[0] + q[1], kopf));
+  const markeOk = aehnlich(q[0], kopf, andere(q[0])) || (q.length > 1 && aehnlich(q[0] + q[1], kopf));
   if (!markeOk) return false;
-  return q.every((w, i) => aehnlich(w, alles) || (i < q.length - 1 && aehnlich(w + q[i + 1], alles)) || (i > 0 && aehnlich(q[i - 1] + w, alles)));
+  return q.every((w, i) => aehnlich(w, alles, andere(w)) || (i < q.length - 1 && aehnlich(w + q[i + 1], alles)) || (i > 0 && aehnlich(q[i - 1] + w, alles)));
 }
 
 // Gängige Namen der Märkte, wie sie in den Prospekten heißen
