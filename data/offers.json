@@ -1,26 +1,9 @@
 {
   "letzteSuche": "2026-12-05",
-  "aktualisiert": "2026-12-05T19:05:37.949Z",
+  "aktualisiert": "2026-12-05T19:06:31.638Z",
   "quelle": "marktguru",
   "fehler": [],
-  "angebote": [
-    {
-      "id": "mg-25886867",
-      "quelle": "marktguru",
-      "marke": "Pepsi",
-      "produkt": "Pepsi Zero Zucker",
-      "beschreibung": "oder SchwipSchwap Koffeinhaltig; versch. Sorten, z. B. Pepsi Zero Zucker oder Schwip Schwap Cola & Orange; z. T. ohne Zucker; zzgl. Pfand = 0.25; 1,25-L-Flasche",
-      "preis": 0.69,
-      "grundpreis": "0,55 €/l",
-      "markt": "ALDI NORD",
-      "von": "2026-11-30",
-      "bis": "2026-12-05",
-      "bild": "https://mg2de.b-cdn.net/api/v1/offers/25886867/images/default/0/large.jpg",
-      "link": "https://www.marktguru.de/leaflets/303097/page/1",
-      "angebotLink": "https://www.marktguru.de/offers/25886867",
-      "suchbegriff": "Pepsi Zero"
-    }
-  ],
+  "angebote": [],
   "gemeldet": {
     "mg-25886867": "2026-12-05",
     "aldi nord|pepsi zero zucker|0.69|2026-12-05": "2026-12-05",
