@@ -260,20 +260,24 @@ async function marktguruSuche(query, plz) {
 
 async function pruefeUrls(o) {
   const id = o.id, lf = o.leafletFlightId;
-  const urls = [
-    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/medium.webp`,
-    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/small.jpg`,
-    `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/large.jpg`,
-    `https://www.marktguru.de/offers/${id}`,
-    `https://www.marktguru.de/angebote/${id}`,
-    `https://www.marktguru.de/leaflets/${lf}`,
-    `https://www.marktguru.de/leaflets/${lf}/page/1`,
-  ];
-  for (const u of urls) {
+  const { apiKey, clientKey } = await marktguruKeys();
+  const api = { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' };
+  // API: Details zu Angebot und Prospekt
+  for (const u of [`${MG_API}/offers/${id}`, `${MG_API}/leafletflights/${lf}`, `${MG_API}/leaflet-flights/${lf}`, `${MG_API}/leaflets/${lf}`]) {
+    try { const r = await fetch(u, { headers: api, signal: AbortSignal.timeout(15000) }); dbg(`API ${r.status} ${u}: ${short(await r.text(), 1500)}`); } catch (e) { dbg(`API FEHLER ${u}: ${e.message}`); }
+  }
+  // Webseiten: Titel, Canonical, 404-Hinweise und Links mit Prospekt-Bezug
+  const seiten = [`https://www.marktguru.de/offers/${id}`, `https://www.marktguru.de/leaflets/${lf}/page/1`, `https://www.marktguru.de/leaflets/${lf}`, 'https://www.marktguru.de/'];
+  for (const u of seiten) {
     try {
-      const r = await fetch(u, { headers: { 'user-agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-      dbg(`URL-Test ${r.status} ${r.headers.get('content-type') || ''} ${r.headers.get('location') ? '→ ' + r.headers.get('location') : ''} ${u}`);
-    } catch (e) { dbg(`URL-Test FEHLER ${u}: ${e.message}`); }
+      const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15000) });
+      const h = await r.text();
+      const title = (h.match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1];
+      const canon = (h.match(/rel="canonical"[^>]*href="([^"]+)"/) || h.match(/href="([^"]+)"[^>]*rel="canonical"/) || [])[1];
+      const links = [...new Set([...h.matchAll(/["'](\/(?:[a-z-]+\/)?(?:leaflets?|prospekte?|l|rp|o|offers?|angebote)\/[^"'\s<>]{2,120})["']/gi)].map((m) => m[1]))].slice(0, 15);
+      dbg(`SEITE ${r.status} ${r.url} | title=${title} | canonical=${canon} | 404?=${/404|nicht gefunden|not found/i.test(h)} | Länge=${h.length}`);
+      dbg(`  Links: ${JSON.stringify(links)}`);
+    } catch (e) { dbg(`SEITE FEHLER ${u}: ${e.message}`); }
   }
 }
 
