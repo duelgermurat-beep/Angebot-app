@@ -51,28 +51,67 @@ export function norm(s) {
 }
 const words = (s) => norm(s).split(' ').filter(Boolean);
 
-// Genau nach Marke: alle Wörter der Eingabe müssen als ganze Wörter vorkommen,
-// und das erste Wort (die Marke) muss in Marke oder Produktname stehen –
-// nicht nur irgendwo in der Beschreibung.
+// Tippfehler-tolerant: Abstand (Levenshtein) zwischen zwei Wörtern
+function abstand(a, b) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      // vertauschte Nachbarbuchstaben ("Pespi") zählen als ein Fehler
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+// erlaubte Fehler: kurze Wörter (bis 2 Zeichen) exakt, ab 3 Zeichen 1 Fehler, ab 7 Zeichen 2 Fehler
+const toleranz = (w) => (w.length >= 7 ? 2 : w.length >= 3 ? 1 : 0);
+// Tippfehler nur, wenn der erste Buchstabe stimmt (sonst wäre z. B. Fanta = Santa)
+const aehnlich = (w, menge) => menge.has(w) || [...menge].some((x) => x[0] === w[0] && abstand(w, x) <= toleranz(w));
+
+// Wörter eines Textes plus zusammengezogene Nachbarpaare ("red bull" -> auch "redbull")
+function wortMenge(text) {
+  const w = words(text);
+  const set = new Set(w);
+  for (let i = 0; i < w.length - 1; i++) set.add(w[i] + w[i + 1]);
+  return set;
+}
+
+// Suche nach Marke, aber fehlertolerant: Jedes Wort der Eingabe muss (ungefähr) vorkommen,
+// das erste Wort (die Marke) in Marke oder Produktname – nicht nur in der Beschreibung.
+// Zusammengeschrieben/getrennt ist egal ("Redbull" = "Red Bull", "Coca Cola" = "Coca-Cola").
 export function passt(query, offer) {
   const q = words(query);
   if (!q.length) return false;
-  const kopf = new Set(words(`${offer.marke} ${offer.produkt}`));
-  const alles = new Set([...kopf, ...words(offer.beschreibung)]);
-  // "Coca-Cola" auch als zusammengeschriebenes Wort "cocacola" erkennen
-  const kopfJoined = norm(`${offer.marke} ${offer.produkt}`).replace(/ /g, '');
-  const brand = q[0];
-  if (!kopf.has(brand) && !kopfJoined.includes(norm(query.split(/\s+/)[0]).replace(/ /g, ''))) return false;
-  if (kopfJoined.includes(q.join(''))) return true;
-  return q.every((w) => alles.has(w));
+  const kopf = wortMenge(`${offer.marke} ${offer.produkt}`);
+  const alles = new Set([...kopf, ...wortMenge(offer.beschreibung)]);
+  const qJoined = q.join('');
+  // ganze Eingabe zusammengeschrieben passt zu einem Wort(-paar) im Kopf, z. B. "redbull"
+  if (aehnlich(qJoined, kopf)) return true;
+  // erstes Wort = Marke; falls die Marke aus zwei Wörtern besteht, auch die ersten beiden zusammen
+  const markeOk = aehnlich(q[0], kopf) || (q.length > 1 && aehnlich(q[0] + q[1], kopf));
+  if (!markeOk) return false;
+  return q.every((w, i) => aehnlich(w, alles) || (i < q.length - 1 && aehnlich(w + q[i + 1], alles)) || (i > 0 && aehnlich(q[i - 1] + w, alles)));
 }
+
+// Gängige Namen der Märkte, wie sie in den Prospekten heißen
+const MARKT_ALIAS = {
+  edeka: ['edeka', 'ecenter', 'eaktiv', 'eneukauf', 'edekacenter'],
+  netto: ['netto', 'nettomarkendiscount'],
+  aldisued: ['aldisued', 'aldisud'],
+  rewe: ['rewe', 'rewecenter'],
+};
 
 function marktErlaubt(markt, maerkte) {
   if (!maerkte?.length) return true;
   const m = norm(markt).replace(/ /g, '');
   return maerkte.some((x) => {
     const n = norm(x).replace(/ /g, '');
-    return n && (m.includes(n) || n.includes(m));
+    if (!n) return false;
+    const namen = MARKT_ALIAS[n] || [n];
+    return namen.some((a) => m.includes(a) || a.includes(m));
   });
 }
 
@@ -336,6 +375,16 @@ async function main() {
     let roh = null;
     try {
       roh = await marktguruSuche(p.name, plz);
+      // Bei Tippfehlern findet marktguru oft nichts – dann auch die einzelnen Wörter suchen
+      // und erst danach fehlertolerant filtern.
+      const einzel = words(p.name).filter((w) => w.length >= 3);
+      if (einzel.length > 1 || !roh.some((o) => passt(p.name, o))) {
+        const gesehen = new Set(roh.map((o) => o.id));
+        for (const w of einzel) {
+          if (w === norm(p.name)) continue;
+          for (const o of await marktguruSuche(w, plz)) if (!gesehen.has(o.id)) { gesehen.add(o.id); roh.push(o); }
+        }
+      }
       quellen.add('marktguru');
     } catch (e) {
       fehler.push(`marktguru (${p.name}): ${e.message}`);
