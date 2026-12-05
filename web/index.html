@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Angebotsalarm</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Angebote">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f2f2f7; --card: #fff; --text: #1c1c1e; --muted: #6e6e73; --line: #d1d1d6;
+    --accent: #d7263d; --accent-2: #fde8eb; --ok: #1f8a4c; --warn: #b25b00;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --text: #f2f2f7; --muted: #98989f; --line: #38383a; --accent: #ff4d5e; --accent-2: #3a1a1f; --ok: #3ccf7a; --warn: #ffb04d; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(72px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  header { padding: 16px 16px 4px; }
+  h1 { font-size: 30px; margin: 8px 0 2px; letter-spacing: -.5px; }
+  .sub { color: var(--muted); font-size: 14px; min-height: 20px; }
+  main { padding: 8px 16px 24px; max-width: 720px; margin: 0 auto; }
+  .hidden { display: none !important; }
+
+  .offer { display: flex; gap: 12px; background: var(--card); border-radius: 14px; padding: 12px; margin: 10px 0; text-decoration: none; color: inherit; }
+  .offer img, .offer .noimg { width: 84px; height: 84px; object-fit: contain; border-radius: 10px; background: #fff; flex: none; }
+  .offer .noimg { display: grid; place-items: center; font-size: 34px; background: var(--bg); }
+  .offer .body { min-width: 0; flex: 1; }
+  .offer .name { font-weight: 600; line-height: 1.25; }
+  .offer .brand { color: var(--muted); font-size: 13px; }
+  .offer .row { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+  .price { font-size: 22px; font-weight: 700; color: var(--accent); }
+  .old { color: var(--muted); text-decoration: line-through; font-size: 14px; }
+  .market { display: inline-block; background: var(--accent-2); color: var(--accent); font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 99px; }
+  .valid { color: var(--muted); font-size: 13px; }
+  .link { font-size: 13px; color: var(--accent); }
+  .group { margin-top: 18px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .4px; }
+  .empty { text-align: center; color: var(--muted); padding: 48px 16px; }
+  .note { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
+  .note.err { color: var(--warn); }
+
+  section.card { background: var(--card); border-radius: 14px; padding: 4px 14px; margin: 14px 0; }
+  section.card h2 { font-size: 13px; text-transform: uppercase; color: var(--muted); font-weight: 500; letter-spacing: .4px; margin: 18px 4px 6px; }
+  .field { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .field:last-child { border-bottom: 0; }
+  .field label { flex: none; width: 110px; color: var(--muted); font-size: 15px; }
+  input { font: inherit; color: inherit; background: transparent; border: 0; outline: 0; flex: 1; min-width: 0; padding: 4px 0; }
+  input::placeholder { color: var(--muted); opacity: .7; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 9px 14px; background: var(--accent-2); color: var(--accent); font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; width: 100%; padding: 14px; font-size: 17px; border-radius: 12px; margin-top: 6px; }
+  button.secondary { width: 100%; padding: 12px; margin-top: 10px; }
+  button:disabled { opacity: .5; }
+  .prod input.name { flex: 2; }
+  .prod input.max { flex: 1; text-align: right; }
+  .x { background: transparent; color: var(--muted); padding: 4px 8px; font-size: 20px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+  .chip { padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--text); font-weight: 500; font-size: 14px; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 4px 14px; }
+  .hint a { color: var(--accent); }
+
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: color-mix(in srgb, var(--card) 85%, transparent); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; background: transparent; color: var(--muted); border-radius: 0; padding: 8px 0 10px; font-size: 11px; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  nav button .ic { font-size: 22px; line-height: 1; }
+  nav button.on { color: var(--accent); }
+  #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #333; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 90vw; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Angebote</h1>
+  <div class="sub" id="status"></div>
+</header>
+
+<main>
+  <div id="view-offers">
+    <div id="offers"></div>
+  </div>
+
+  <div id="view-settings" class="hidden">
+    <section class="card">
+      <h2>Ort</h2>
+      <div class="field"><label for="plz">Postleitzahl</label><input id="plz" inputmode="numeric" maxlength="5" placeholder="z. B. 10178"><button id="locate" type="button">📍 Standort</button></div>
+      <div class="field"><label for="stadt">Ort</label><input id="stadt" placeholder="wird ermittelt"></div>
+    </section>
+
+    <section class="card">
+      <h2>Produkte</h2>
+      <div id="prods"></div>
+      <div class="field"><button id="addProd" type="button">+ Produkt hinzufügen</button></div>
+    </section>
+    <p class="hint">Genaue Suche nach Marke: „Pepsi Zero“ findet keine Coca-Cola Zero. Höchstpreis leer lassen = jeder Preis.</p>
+
+    <section class="card">
+      <h2>Märkte</h2>
+      <div class="chips" id="chips"></div>
+      <div class="field"><label for="extraMarkt">Weitere</label><input id="extraMarkt" placeholder="z. B. Globus, Hit (Komma-getrennt)"></div>
+    </section>
+    <p class="hint">Keiner ausgewählt = alle Märkte.</p>
+
+    <section class="card">
+      <h2>Benachrichtigung</h2>
+      <div class="field"><label for="topic">ntfy-Thema</label><input id="topic" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    </section>
+    <p class="hint">In der ntfy-App dieses Thema abonnieren. Das Thema steht im öffentlichen Repository – wähle einen schwer erratbaren Namen.</p>
+
+    <section class="card">
+      <h2>GitHub-Zugang</h2>
+      <div class="field"><label for="repo">Repository</label><input id="repo" placeholder="besitzer/repo" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+      <div class="field"><label for="token">Token</label><input id="token" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    </section>
+    <p class="hint">Fine-grained Token, nur für dieses Repository, Berechtigungen „Contents: Read and write“ und „Actions: Read and write“. Er wird nur auf diesem Gerät gespeichert. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Token erstellen</a></p>
+
+    <button class="primary" id="save" type="button">Speichern</button>
+    <button class="secondary" id="run" type="button">Jetzt suchen</button>
+    <p class="hint" id="runInfo"></p>
+  </div>
+</main>
+
+<nav>
+  <button class="on" data-view="offers"><span class="ic">🏷️</span>Angebote</button>
+  <button data-view="settings"><span class="ic">⚙️</span>Einstellungen</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+const MAERKTE = ['Aldi Nord', 'Aldi Süd', 'Lidl', 'Kaufland', 'Rewe', 'Edeka', 'Netto', 'Penny', 'Norma', 'Marktkauf', 'Real', 'Globus', 'Getränke Hoffmann', 'Trinkgut', 'Rossmann', 'dm'];
+const $ = (s) => document.querySelector(s);
+const LS = { token: 'aa.token', repo: 'aa.repo', cache: 'aa.offers' };
+
+let config = null, configSha = null;
+
+function toast(msg, ms = 2800) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms);
+}
+const euro = (n) => n == null ? '' : Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const datum = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '?';
+const heute = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function guessRepo() {
+  const saved = localStorage.getItem(LS.repo);
+  if (saved) return saved;
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+  const seg = location.pathname.split('/').filter(Boolean)[0];
+  return m && seg ? `${m[1]}/${seg}` : '';
+}
+const token = () => localStorage.getItem(LS.token) || '';
+
+async function gh(path, opts = {}) {
+  const repo = guessRepo();
+  if (!repo) throw new Error('Repository fehlt');
+  const res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
+    ...opts,
+    cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(token() ? { Authorization: `Bearer ${token()}` } : {}), ...(opts.headers || {}) },
+  });
+  if (!res.ok) {
+    let msg = `GitHub ${res.status}`;
+    try { msg += ': ' + (await res.json()).message; } catch {}
+    if (res.status === 401) msg = 'Token ungültig oder abgelaufen';
+    if (res.status === 403 || res.status === 404) msg += ' – Token-Berechtigungen prüfen';
+    throw new Error(msg);
+  }
+  return res;
+}
+const b64decode = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, '')), (c) => c.charCodeAt(0)));
+const b64encode = (s) => { const bytes = new TextEncoder().encode(s); let bin = ''; bytes.forEach((b) => bin += String.fromCharCode(b)); return btoa(bin); };
+
+// ---------- Daten laden ----------
+async function loadJson(path) {
+  if (token()) {
+    try {
+      const j = await (await gh(`/contents/${path}?ref=main`)).json();
+      return { data: JSON.parse(b64decode(j.content)), sha: j.sha };
+    } catch (e) { console.warn('API', e); }
+  }
+  const res = await fetch(`${path}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return { data: await res.json(), sha: null };
+}
+
+async function loadOffers() {
+  let data;
+  try {
+    data = (await loadJson('data/offers.json')).data;
+    localStorage.setItem(LS.cache, JSON.stringify(data));
+  } catch (e) {
+    data = JSON.parse(localStorage.getItem(LS.cache) || 'null');
+    if (!data) { $('#offers').innerHTML = `<div class="note err">Angebote konnten nicht geladen werden: ${esc(e.message)}</div>`; return; }
+    toast('Offline – zeige gespeicherte Angebote');
+  }
+  renderOffers(data);
+}
+
+function renderOffers(data) {
+  const tag = heute();
+  const list = (data.angebote || []).filter((o) => !o.bis || o.bis >= tag); // Abgelaufene ausblenden
+  const when = data.aktualisiert ? new Date(data.aktualisiert).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
+  $('#status').textContent = `${list.length} Angebot${list.length === 1 ? '' : 'e'} · Stand ${when}${data.quelle ? ' · ' + data.quelle : ''}`;
+  let html = '';
+  if (data.fehler?.length) html += `<div class="note err">⚠️ Letzte Suche mit Problemen:<br>${data.fehler.map(esc).join('<br>')}</div>`;
+  if (!list.length) {
+    html += `<div class="empty">Keine aktuellen Angebote gefunden.<br><br>${data.aktualisiert ? 'Die nächste Suche läuft automatisch morgen früh.' : 'Es wurde noch nicht gesucht.'}</div>`;
+  } else {
+    const groups = {};
+    for (const o of list) (groups[o.suchbegriff || 'Treffer'] ||= []).push(o);
+    for (const [g, items] of Object.entries(groups)) {
+      html += `<div class="group">${esc(g)}</div>`;
+      for (const o of items) {
+        const startet = o.von && o.von > tag;
+        html += `<a class="offer" href="${esc(o.link)}" target="_blank" rel="noopener">
+          ${o.bild ? `<img src="${esc(o.bild)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=noimg>🛒</div>'">` : '<div class="noimg">🛒</div>'}
+          <div class="body">
+            <div class="name">${esc(o.produkt)}</div>
+            ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
+            ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
+            <div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>
+            <div class="row"><span class="market">${esc(o.markt)}</span><span class="valid">${startet ? 'ab ' + datum(o.von) + ' · ' : ''}gültig ${datum(o.von)} – ${datum(o.bis)}</span></div>
+            <div class="row"><span class="link">Zum Prospekt ›</span></div>
+          </div></a>`;
+      }
+    }
+  }
+  $('#offers').innerHTML = html;
+}
+
+// ---------- Einstellungen ----------
+function prodRow(p = { name: '', maxPreis: null }) {
+  const d = document.createElement('div');
+  d.className = 'field prod';
+  d.innerHTML = `<input class="name" placeholder="z. B. Pepsi Zero" value="${esc(p.name)}"><input class="max" inputmode="decimal" placeholder="max. €" value="${p.maxPreis == null ? '' : String(p.maxPreis).replace('.', ',')}"><button class="x" type="button" aria-label="Entfernen">×</button>`;
+  d.querySelector('.x').onclick = () => d.remove();
+  $('#prods').appendChild(d);
+}
+
+function renderSettings() {
+  $('#plz').value = config.plz || '';
+  $('#stadt').value = config.stadt || '';
+  $('#topic').value = config.ntfyTopic || '';
+  $('#repo').value = guessRepo();
+  $('#token').value = token();
+  $('#prods').innerHTML = '';
+  (config.produkte?.length ? config.produkte : [{ name: '', maxPreis: null }]).forEach(prodRow);
+  const sel = new Set((config.maerkte || []).map((m) => m.toLowerCase()));
+  $('#chips').innerHTML = '';
+  for (const m of MAERKTE) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip' + (sel.has(m.toLowerCase()) ? ' on' : ''); b.textContent = m;
+    b.onclick = () => b.classList.toggle('on');
+    $('#chips').appendChild(b);
+  }
+  $('#extraMarkt').value = (config.maerkte || []).filter((m) => !MAERKTE.some((x) => x.toLowerCase() === m.toLowerCase())).join(', ');
+}
+
+async function loadConfig() {
+  try {
+    const r = await loadJson('config.json');
+    config = r.data; configSha = r.sha;
+  } catch (e) {
+    config = config || { plz: '', stadt: '', ntfyTopic: '', maerkte: [], produkte: [] };
+    toast('Einstellungen nicht geladen: ' + e.message);
+  }
+  renderSettings();
+}
+
+function readForm() {
+  const plz = $('#plz').value.trim();
+  if (!/^\d{5}$/.test(plz)) throw new Error('Bitte eine 5-stellige Postleitzahl eingeben');
+  const produkte = [...document.querySelectorAll('#prods .prod')].map((d) => {
+    const name = d.querySelector('.name').value.trim();
+    const raw = d.querySelector('.max').value.trim().replace(',', '.');
+    const maxPreis = raw === '' ? null : Number(raw);
+    if (raw !== '' && !(maxPreis > 0)) throw new Error(`Ungültiger Höchstpreis bei „${name}“`);
+    return { name, maxPreis };
+  }).filter((p) => p.name);
+  if (!produkte.length) throw new Error('Mindestens ein Produkt eingeben');
+  const maerkte = [...document.querySelectorAll('#chips .chip.on')].map((b) => b.textContent)
+    .concat($('#extraMarkt').value.split(',').map((s) => s.trim()).filter(Boolean));
+  return { ...config, plz, stadt: $('#stadt').value.trim(), ntfyTopic: $('#topic').value.trim(), maerkte, produkte };
+}
+
+async function save() {
+  const btn = $('#save');
+  try {
+    const repo = $('#repo').value.trim(), tok = $('#token').value.trim();
+    if (repo) localStorage.setItem(LS.repo, repo); else localStorage.removeItem(LS.repo);
+    if (tok) localStorage.setItem(LS.token, tok); else localStorage.removeItem(LS.token);
+    const neu = readForm();
+    if (!tok) throw new Error('Zum Speichern wird ein GitHub-Token benötigt');
+    btn.disabled = true; btn.textContent = 'Speichere …';
+    // aktuelle sha holen (falls inzwischen geändert)
+    const cur = await (await gh('/contents/config.json?ref=main')).json();
+    await gh('/contents/config.json', {
+      method: 'PUT',
+      body: JSON.stringify({ message: 'Einstellungen aus der Web-App geändert', content: b64encode(JSON.stringify(neu, null, 2) + '\n'), sha: cur.sha, branch: 'main' }),
+    });
+    config = neu;
+    toast('Gespeichert ✓ – gilt ab der nächsten Suche');
+  } catch (e) {
+    toast(e.message, 4500);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Speichern';
+  }
+}
+
+async function runNow() {
+  const btn = $('#run');
+  try {
+    if (!token()) throw new Error('Erst Token eintragen und speichern');
+    btn.disabled = true;
+    await gh('/actions/workflows/suche.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { force: 'true' } }) });
+    toast('Suche gestartet – dauert ca. 1–2 Minuten');
+    $('#runInfo').textContent = 'Suche läuft … Angebote werden danach automatisch neu geladen.';
+    setTimeout(async () => { await loadOffers(); $('#runInfo').textContent = ''; }, 120000);
+  } catch (e) {
+    toast(e.message, 4500);
+  } finally {
+    setTimeout(() => (btn.disabled = false), 5000);
+  }
+}
+
+async function locate() {
+  if (!navigator.geolocation) return toast('Standort wird nicht unterstützt');
+  const btn = $('#locate'); btn.disabled = true; btn.textContent = '…';
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    try {
+      const { latitude, longitude } = pos.coords;
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1&accept-language=de`);
+      const j = await r.json();
+      const a = j.address || {};
+      if (!a.postcode) throw new Error('Keine PLZ gefunden');
+      $('#plz').value = a.postcode.slice(0, 5);
+      $('#stadt').value = a.city || a.town || a.village || a.municipality || '';
+      toast(`PLZ ${a.postcode} übernommen – Speichern nicht vergessen`);
+    } catch (e) { toast('Standort: ' + e.message); }
+    finally { btn.disabled = false; btn.textContent = '📍 Standort'; }
+  }, (err) => {
+    toast(err.code === 1 ? 'Standortzugriff verweigert (Einstellungen › Datenschutz › Ortungsdienste)' : 'Standort nicht verfügbar');
+    btn.disabled = false; btn.textContent = '📍 Standort';
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+}
+
+function show(view) {
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
+  $('#view-offers').classList.toggle('hidden', view !== 'offers');
+  $('#view-settings').classList.toggle('hidden', view !== 'settings');
+  $('#title').textContent = view === 'offers' ? 'Angebote' : 'Einstellungen';
+  $('#status').classList.toggle('hidden', view !== 'offers');
+  window.scrollTo(0, 0);
+}
+
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => show(b.dataset.view));
+$('#addProd').onclick = () => prodRow();
+$('#save').onclick = save;
+$('#run').onclick = runNow;
+$('#locate').onclick = locate;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOffers(); });
+
+loadOffers();
+loadConfig();
+</script>
+</body>
+</html>

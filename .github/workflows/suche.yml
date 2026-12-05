@@ -1,0 +1,89 @@
+name: Angebote suchen
+
+on:
+  schedule:
+    # Zwei Zeitpunkte als Absicherung (GitHub lässt geplante Läufe manchmal ausfallen).
+    # Das Script sucht trotzdem höchstens einmal pro Tag.
+    - cron: '23 5 * * *'
+    - cron: '23 11 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Auch suchen, wenn heute schon gesucht wurde'
+        type: boolean
+        default: true
+      debug:
+        description: 'Debug: rohe Antworten zeigen, nichts speichern/melden'
+        type: boolean
+        default: false
+      query:
+        description: 'Debug: nur diesen Begriff suchen (z. B. Pepsi Zero)'
+        type: string
+        default: ''
+      ntfy_test:
+        description: 'Testnachricht an ntfy senden'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: suche
+  cancel-in-progress: false
+
+jobs:
+  suche:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: ntfy-Test
+        if: ${{ inputs.ntfy_test }}
+        run: |
+          TOPIC=$(node -p "require('./config.json').ntfyTopic")
+          curl -sS -H "Title: Angebotsalarm Test" -d "Testnachricht vom GitHub-Workflow $(date -u +%FT%TZ)" "https://ntfy.sh/$TOPIC"
+          echo
+          echo "Nachrichten im ntfy-Cache (letzte 10 min):"
+          curl -sS "https://ntfy.sh/$TOPIC/json?poll=1&since=10m"
+
+      - name: Suche
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          ARGS=""
+          if [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ "${{ inputs.debug }}" = "true" ]; then ARGS="$ARGS --debug"; fi
+          if [ -n "${{ inputs.query }}" ]; then
+            node scraper/search.mjs $ARGS --q "${{ inputs.query }}"
+          else
+            node scraper/search.mjs $ARGS
+          fi
+
+      - name: Ergebnis speichern
+        id: commit
+        if: ${{ always() && !inputs.debug && inputs.query == '' }}
+        run: |
+          if git diff --quiet -- data/offers.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; echo "Keine Änderung."; exit 0
+          fi
+          git config user.name "angebotsalarm-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/offers.json
+          git commit -m "Angebote aktualisiert $(TZ=Europe/Berlin date +%F)"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  # Commits mit GITHUB_TOKEN starten keine anderen Workflows – daher Pages hier direkt aufrufen.
+  pages:
+    needs: suche
+    if: ${{ always() && needs.suche.outputs.changed == 'true' }}
+    uses: ./.github/workflows/pages.yml

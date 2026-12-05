@@ -1,0 +1,385 @@
+#!/usr/bin/env node
+// Angebotsalarm – sucht in Supermarkt-Prospekten nach Produkten aus config.json
+// und meldet neue Treffer per ntfy.
+//
+//   node scraper/search.mjs            normale Suche (max. einmal pro Tag)
+//   node scraper/search.mjs --force    auch suchen, wenn heute schon gesucht wurde
+//   node scraper/search.mjs --debug    rohe Antworten ins Log schreiben, nichts speichern/melden
+//   node scraper/search.mjs --dry      suchen und speichern, aber keine Benachrichtigung
+//   node scraper/search.mjs --q "Pepsi Zero"   nur dieses Produkt suchen (impliziert --debug)
+
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG = join(ROOT, 'config.json');
+const DATA = join(ROOT, 'data', 'offers.json');
+
+const args = process.argv.slice(2);
+const qIdx = args.indexOf('--q');
+const ONLY_QUERY = qIdx >= 0 ? args[qIdx + 1] : null;
+const DEBUG = args.includes('--debug') || !!ONLY_QUERY;
+const FORCE = args.includes('--force') || DEBUG;
+const DRY = args.includes('--dry') || DEBUG;
+
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+const log = (...a) => console.log(...a);
+const dbg = (...a) => { if (DEBUG) console.log('[debug]', ...a); };
+const short = (v, n = 3000) => { const s = typeof v === 'string' ? v : JSON.stringify(v, null, 2); return s.length > n ? s.slice(0, n) + `… (${s.length} Zeichen)` : s; };
+
+// ---------- Datum (Europe/Berlin) ----------
+function heute() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()); // YYYY-MM-DD
+}
+function toDay(v) {
+  if (!v) return null;
+  const d = new Date(v);
+  if (isNaN(d)) return null;
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(d);
+}
+
+// ---------- Textabgleich ----------
+export function norm(s) {
+  return String(s ?? '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+const words = (s) => norm(s).split(' ').filter(Boolean);
+
+// Genau nach Marke: alle Wörter der Eingabe müssen als ganze Wörter vorkommen,
+// und das erste Wort (die Marke) muss in Marke oder Produktname stehen –
+// nicht nur irgendwo in der Beschreibung.
+export function passt(query, offer) {
+  const q = words(query);
+  if (!q.length) return false;
+  const kopf = new Set(words(`${offer.marke} ${offer.produkt}`));
+  const alles = new Set([...kopf, ...words(offer.beschreibung)]);
+  // "Coca-Cola" auch als zusammengeschriebenes Wort "cocacola" erkennen
+  const kopfJoined = norm(`${offer.marke} ${offer.produkt}`).replace(/ /g, '');
+  const brand = q[0];
+  if (!kopf.has(brand) && !kopfJoined.includes(norm(query.split(/\s+/)[0]).replace(/ /g, ''))) return false;
+  if (kopfJoined.includes(q.join(''))) return true;
+  return q.every((w) => alles.has(w));
+}
+
+function marktErlaubt(markt, maerkte) {
+  if (!maerkte?.length) return true;
+  const m = norm(markt).replace(/ /g, '');
+  return maerkte.some((x) => {
+    const n = norm(x).replace(/ /g, '');
+    return n && (m.includes(n) || n.includes(m));
+  });
+}
+
+// ---------- HTTP ----------
+async function http(url, opts = {}, tries = 3) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, {
+        ...opts,
+        headers: { 'user-agent': UA, 'accept-language': 'de-DE,de;q=0.9', ...(opts.headers || {}) },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (res.status >= 500 || res.status === 429) throw new Error(`HTTP ${res.status}`);
+      return res;
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
+// ---------- Quelle 1: marktguru ----------
+const MG_API = 'https://api.marktguru.de/api/v1';
+let mgKeys = null;
+
+function findKeys(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 8) return null;
+  if (typeof obj.apiKey === 'string' && typeof obj.clientKey === 'string') return { apiKey: obj.apiKey, clientKey: obj.clientKey };
+  for (const v of Object.values(obj)) {
+    const k = findKeys(v, depth + 1);
+    if (k) return k;
+  }
+  return null;
+}
+
+async function marktguruKeys() {
+  if (mgKeys) return mgKeys;
+  const res = await http('https://www.marktguru.de/');
+  const html = await res.text();
+  dbg(`marktguru Startseite: HTTP ${res.status}, ${html.length} Zeichen`);
+  const scripts = [...html.matchAll(/<script[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  dbg(`JSON-Scripts gefunden: ${scripts.length}`);
+  for (const s of scripts) {
+    try {
+      const k = findKeys(JSON.parse(s));
+      if (k) { mgKeys = k; break; }
+    } catch { /* weiter */ }
+  }
+  if (!mgKeys) {
+    // Notfalls direkt im HTML suchen
+    const a = html.match(/"apiKey"\s*:\s*"([^"]+)"/);
+    const c = html.match(/"clientKey"\s*:\s*"([^"]+)"/);
+    if (a && c) mgKeys = { apiKey: a[1], clientKey: c[1] };
+  }
+  if (!mgKeys) {
+    dbg('HTML-Anfang:', short(html, 1500));
+    throw new Error('marktguru: apiKey/clientKey nicht auf der Startseite gefunden');
+  }
+  dbg('Schlüssel gefunden (gekürzt):', mgKeys.apiKey.slice(0, 6) + '…', mgKeys.clientKey.slice(0, 6) + '…');
+  return mgKeys;
+}
+
+const first = (...v) => v.find((x) => x !== undefined && x !== null && x !== '');
+
+function mgOffer(o) {
+  const adv = Array.isArray(o.advertisers) ? o.advertisers[0] : o.advertiser;
+  const val = Array.isArray(o.validityDates) ? o.validityDates[0] : o.validity || {};
+  const id = o.id;
+  return {
+    id: `mg-${id}`,
+    quelle: 'marktguru',
+    marke: first(o.brand?.name, ''),
+    produkt: first(o.product?.name, o.title, o.name, ''),
+    beschreibung: first(o.description, ''),
+    preis: typeof o.price === 'number' ? o.price : o.price ? Number(o.price) : null,
+    alterPreis: first(o.oldPrice, o.regularPrice, null),
+    grundpreis: o.referencePrice ? `${Number(o.referencePrice).toFixed(2).replace('.', ',')} €/${o.unit?.shortName || o.unit?.name || 'Einheit'}` : null,
+    markt: first(adv?.name, adv?.uniqueName, ''),
+    von: toDay(first(val?.from, o.validFrom)),
+    bis: toDay(first(val?.to, o.validTo)),
+    bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/medium.webp` : null,
+    link: id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
+  };
+}
+
+async function marktguruSuche(query, plz) {
+  const { apiKey, clientKey } = await marktguruKeys();
+  const url = `${MG_API}/offers/search?as=web&limit=300&offset=0&q=${encodeURIComponent(query)}&zipCode=${encodeURIComponent(plz)}`;
+  const res = await http(url, {
+    headers: { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json', origin: 'https://www.marktguru.de', referer: 'https://www.marktguru.de/' },
+  });
+  const text = await res.text();
+  dbg(`marktguru Suche "${query}": HTTP ${res.status}, ${text.length} Zeichen`);
+  if (!res.ok) { dbg(short(text, 1000)); throw new Error(`marktguru: HTTP ${res.status}`); }
+  const data = JSON.parse(text);
+  const list = first(data.results, data.offers, data.items, Array.isArray(data) ? data : null) || [];
+  dbg(`Antwort-Schlüssel: ${Object.keys(data).join(', ')} | Ergebnisse: ${list.length} | totalResults: ${data.totalResults}`);
+  if (DEBUG && list[0]) {
+    dbg('Felder des 1. Ergebnisses:', Object.keys(list[0]).join(', '));
+    dbg('1. Ergebnis roh:', short(list[0], 4000));
+  }
+  return list.map(mgOffer);
+}
+
+// ---------- Quelle 2: kaufda (Ersatz) ----------
+async function plzKoordinaten(plz) {
+  const res = await http(`https://nominatim.openstreetmap.org/search?postalcode=${plz}&country=de&format=json&limit=1`, { headers: { 'user-agent': 'angebotsalarm/1.0 (github actions)' } });
+  const j = await res.json();
+  if (!j[0]) throw new Error('PLZ nicht gefunden');
+  return { lat: Number(j[0].lat), lng: Number(j[0].lon) };
+}
+
+// Durchläuft beliebiges JSON und sammelt Objekte, die wie ein Angebot aussehen.
+function sammleAngebote(obj, out = [], depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 25) return out;
+  if (Array.isArray(obj)) { for (const x of obj) sammleAngebote(x, out, depth + 1); return out; }
+  const hatPreis = ['price', 'prices', 'deal', 'deals'].some((k) => k in obj);
+  const hatName = ['name', 'title', 'productName', 'products'].some((k) => k in obj);
+  const hatZeit = ['validFrom', 'validUntil', 'validityDates', 'validity', 'publishedFrom', 'endDate'].some((k) => k in obj);
+  if (hatPreis && hatName && hatZeit) out.push(obj);
+  for (const v of Object.values(obj)) sammleAngebote(v, out, depth + 1);
+  return out;
+}
+
+function kdOffer(o) {
+  const deal = Array.isArray(o.deals) ? o.deals[0] : o.deal || {};
+  const prod = Array.isArray(o.products) ? o.products[0] : o.product || {};
+  const preis = first(deal?.min, deal?.price, o.price?.amount, typeof o.price === 'number' ? o.price : undefined, o.prices?.[0]?.price);
+  const id = first(o.id, o.contentId, o.offerId);
+  return {
+    id: `kd-${id}`,
+    quelle: 'kaufda',
+    marke: first(o.brand?.name, prod?.brandName, prod?.brand?.name, typeof o.brand === 'string' ? o.brand : undefined, ''),
+    produkt: first(o.name, o.title, prod?.name, o.productName, ''),
+    beschreibung: first(o.description, ''),
+    preis: preis != null ? Number(preis) : null,
+    alterPreis: first(deal?.max, o.oldPrice, null),
+    grundpreis: null,
+    markt: first(o.publisher?.name, o.retailer?.name, o.publisherName, o.retailerName, ''),
+    von: toDay(first(o.validFrom, o.validity?.from, o.publishedFrom)),
+    bis: toDay(first(o.validUntil, o.validity?.to, o.endDate)),
+    bild: first(o.image?.url, o.imageUrl, o.image, prod?.image?.url, null),
+    link: first(o.url, o.deepLink, o.brochureUrl, 'https://www.kaufda.de/'),
+  };
+}
+
+async function kaufdaSuche(query, plz) {
+  const { lat, lng } = await plzKoordinaten(plz);
+  const urls = [
+    `https://www.kaufda.de/webapp/search?query=${encodeURIComponent(query)}&lat=${lat}&lng=${lng}`,
+    `https://www.kaufda.de/Angebote/${encodeURIComponent(query.replace(/\s+/g, '-'))}`,
+  ];
+  for (const url of urls) {
+    try {
+      const res = await http(url, { headers: { cookie: `location=${lat},${lng}` } });
+      const html = await res.text();
+      const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      dbg(`kaufda ${url}: HTTP ${res.status}, ${html.length} Zeichen, __NEXT_DATA__: ${!!m}`);
+      if (!m) continue;
+      const data = JSON.parse(m[1]);
+      dbg('kaufda pageProps-Schlüssel:', Object.keys(data?.props?.pageProps || {}).join(', '));
+      const roh = sammleAngebote(data);
+      dbg(`kaufda angebotsähnliche Objekte: ${roh.length}`);
+      if (DEBUG && roh[0]) dbg('kaufda 1. Objekt roh:', short(roh[0], 3000));
+      if (roh.length) return roh.map(kdOffer);
+    } catch (e) {
+      dbg(`kaufda ${url}: ${e.message}`);
+    }
+  }
+  throw new Error('kaufda: keine Angebote auslesbar');
+}
+
+// ---------- ntfy ----------
+const euro = (n) => (n == null ? '?' : `${Number(n).toFixed(2).replace('.', ',')} €`);
+const datum = (d) => (d ? d.split('-').reverse().join('.') : '?');
+
+async function ntfy(topic, payload) {
+  const res = await http('https://ntfy.sh/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ topic, ...payload }),
+  }, 2);
+  if (!res.ok) throw new Error(`ntfy HTTP ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+async function melde(topic, neue, pagesUrl) {
+  if (!topic) { log('Kein ntfyTopic in config.json – keine Benachrichtigung.'); return; }
+  if (neue.length <= 5) {
+    for (const o of neue) {
+      const r = await ntfy(topic, {
+        title: `${o.produkt || o.suchbegriff} für ${euro(o.preis)} bei ${o.markt}`,
+        message: `${o.marke ? o.marke + ' – ' : ''}${o.beschreibung ? o.beschreibung.slice(0, 200) + '\n' : ''}Gültig ${datum(o.von)} bis ${datum(o.bis)}`,
+        click: o.link,
+        ...(o.bild ? { attach: o.bild } : {}),
+        tags: ['shopping_cart'],
+      });
+      log(`ntfy gesendet: ${r.id} – ${o.produkt} @ ${o.markt}`);
+    }
+  } else {
+    const r = await ntfy(topic, {
+      title: `${neue.length} neue Angebote gefunden`,
+      message: neue.slice(0, 15).map((o) => `• ${o.produkt} ${euro(o.preis)} – ${o.markt} (bis ${datum(o.bis)})`).join('\n'),
+      ...(pagesUrl ? { click: pagesUrl } : {}),
+      tags: ['shopping_cart'],
+    });
+    log(`ntfy Sammelmeldung gesendet: ${r.id}`);
+  }
+}
+
+// ---------- Hauptablauf ----------
+async function main() {
+  const config = JSON.parse(await readFile(CONFIG, 'utf8'));
+  let state = { letzteSuche: null, aktualisiert: null, quelle: null, fehler: [], angebote: [], gemeldet: {} };
+  try { state = { ...state, ...JSON.parse(await readFile(DATA, 'utf8')) }; } catch { /* erste Suche */ }
+
+  const tag = heute();
+  if (!FORCE && state.letzteSuche === tag) {
+    log(`Heute (${tag}) wurde schon gesucht – übersprungen. Mit --force trotzdem suchen.`);
+    return;
+  }
+
+  const plz = String(config.plz || '').trim();
+  if (!/^\d{5}$/.test(plz)) throw new Error(`Ungültige PLZ in config.json: "${config.plz}"`);
+  const produkte = ONLY_QUERY ? [{ name: ONLY_QUERY, maxPreis: null }] : (config.produkte || []).filter((p) => p?.name?.trim());
+  log(`Suche für PLZ ${plz}, ${produkte.length} Produkt(e), Märkte: ${config.maerkte?.length ? config.maerkte.join(', ') : 'alle'}`);
+
+  const treffer = [];
+  const fehler = [];
+  const quellen = new Set();
+  for (const p of produkte) {
+    let roh = null;
+    try {
+      roh = await marktguruSuche(p.name, plz);
+      quellen.add('marktguru');
+    } catch (e) {
+      fehler.push(`marktguru (${p.name}): ${e.message}`);
+      log(`marktguru fehlgeschlagen für "${p.name}": ${e.message} – versuche kaufda`);
+    }
+    if (!roh) {
+      try { roh = await kaufdaSuche(p.name, plz); quellen.add('kaufda'); } catch (e) { fehler.push(`kaufda (${p.name}): ${e.message}`); log(`kaufda fehlgeschlagen: ${e.message}`); }
+    }
+    if (!roh) continue;
+    const gefiltert = roh.filter((o) =>
+      passt(p.name, o) &&
+      marktErlaubt(o.markt, config.maerkte) &&
+      (p.maxPreis == null || p.maxPreis === '' || (o.preis != null && o.preis <= Number(p.maxPreis))) &&
+      (!o.bis || o.bis >= tag));
+    log(`"${p.name}": ${roh.length} Rohtreffer, ${gefiltert.length} passend`);
+    if (DEBUG) {
+      const verworfen = roh.filter((o) => !gefiltert.includes(o)).slice(0, 10);
+      for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${euro(o.preis)} | bis ${o.bis}`);
+    }
+    for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${euro(o.preis)} | ${o.von} – ${o.bis}`); treffer.push({ ...o, suchbegriff: p.name }); }
+  }
+
+  if (DEBUG && fehler.length) log('Fehler:', fehler);
+  if (!quellen.size && produkte.length) {
+    // Keine Quelle erreichbar: Bestand nicht wegwerfen, aber Fehler vermerken und Job rot werden lassen.
+    if (!DRY) { state.fehler = fehler; state.aktualisiert = new Date().toISOString(); await speichern(state); }
+    throw new Error('Keine Quelle lieferte Daten:\n' + fehler.join('\n'));
+  }
+
+  // Gleiches Angebot aus mehreren Treffern/Quellen nur einmal behalten
+  const sig = (o) => `${norm(o.markt)}|${norm(o.produkt)}|${o.preis}|${o.bis}`;
+  const eindeutig = new Map();
+  for (const o of treffer) if (!eindeutig.has(o.id) && ![...eindeutig.values()].some((x) => sig(x) === sig(o))) eindeutig.set(o.id, o);
+  const aktuell = [...eindeutig.values()].sort((a, b) => (a.preis ?? 999) - (b.preis ?? 999));
+
+  const gemeldet = state.gemeldet || {};
+  const neue = aktuell.filter((o) => !gemeldet[o.id] && !gemeldet[sig(o)]);
+  log(`Gesamt: ${aktuell.length} aktuelle Treffer, davon ${neue.length} neu.`);
+
+  if (DRY) { log('(Debug/Dry: nichts gespeichert, keine Benachrichtigung)'); return; }
+
+  if (neue.length) {
+    try {
+      await melde(config.ntfyTopic, neue, process.env.PAGES_URL);
+      for (const o of neue) { gemeldet[o.id] = o.bis || tag; gemeldet[sig(o)] = o.bis || tag; }
+    } catch (e) {
+      fehler.push(`ntfy: ${e.message}`);
+      log(`ntfy fehlgeschlagen: ${e.message} – Treffer werden beim nächsten Lauf erneut gemeldet.`);
+    }
+  }
+  // Gemeldet-Liste aufräumen: Einträge 30 Tage nach Ablauf entfernen
+  const grenze = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  for (const [k, bis] of Object.entries(gemeldet)) if (bis < grenze) delete gemeldet[k];
+
+  Object.assign(state, {
+    letzteSuche: tag,
+    aktualisiert: new Date().toISOString(),
+    quelle: [...quellen].join(', '),
+    fehler,
+    angebote: aktuell,
+    gemeldet,
+  });
+  await speichern(state);
+  log('data/offers.json gespeichert.');
+}
+
+async function speichern(state) {
+  await mkdir(dirname(DATA), { recursive: true });
+  await writeFile(DATA, JSON.stringify(state, null, 2) + '\n');
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main().catch((e) => { console.error('FEHLER:', e.message); process.exit(1); });
+}
