@@ -1,11 +1,24 @@
 {
-  "plz": "10178",
-  "stadt": "Berlin",
+  "plz": "89407",
+  "stadt": "Dillingen a.d.Donau",
   "ntfyTopic": "angebotsalarm-murat-k7x2q9",
-  "maerkte": [],
+  "maerkte": [
+    "Aldi Süd",
+    "Lidl",
+    "Kaufland",
+    "Rewe",
+    "Edeka",
+    "Netto",
+    "Penny",
+    "Trinkgut"
+  ],
   "produkte": [
     {
-      "name": "Pepsi Zero",
+      "name": "Pepsi",
+      "maxPreis": null
+    },
+    {
+      "name": "Reb bull",
       "maxPreis": null
     }
   ]
