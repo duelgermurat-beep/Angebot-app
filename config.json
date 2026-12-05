@@ -4,6 +4,9 @@
   "ntfyTopic": "angebotsalarm-murat-k7x2q9",
   "maerkte": [],
   "produkte": [
-    { "name": "Pepsi Zero", "maxPreis": null }
+    {
+      "name": "Pepsi Zero",
+      "maxPreis": null
+    }
   ]
 }
