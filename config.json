@@ -1,0 +1,9 @@
+{
+  "plz": "10178",
+  "stadt": "Berlin",
+  "ntfyTopic": "murat-angebotsalarm-CHANGE-ME",
+  "maerkte": [],
+  "produkte": [
+    { "name": "Pepsi Zero", "maxPreis": null }
+  ]
+}
