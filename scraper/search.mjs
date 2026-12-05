@@ -178,6 +178,35 @@ async function marktguruKeys() {
 
 const first = (...v) => v.find((x) => x !== undefined && x !== null && x !== '');
 
+// Gebinde erkennen: Stückzahl aus marktguru (quantity) oder aus dem Text ("6 x 0,33 l", "20x0,5l", "6er")
+const zahl = (t) => Number(String(t).replace(',', '.'));
+export function gebinde(text, anzahl, inhalt, einheit) {
+  let n = Number(anzahl) > 1 ? Number(anzahl) : null;
+  let v = Number(inhalt) > 0 ? Number(inhalt) : null;
+  let e = einheit || null;
+  const t = String(text || '');
+  if (!n) {
+    const m = t.match(/(\d{1,2})\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*-?\s*(ml|cl|liter|l|kg|g)\b/i);
+    if (m) {
+      n = Number(m[1]);
+      v = zahl(m[2]); e = m[3].toLowerCase().replace('liter', 'l');
+      if (e === 'ml') { v /= 1000; e = 'l'; } else if (e === 'cl') { v /= 100; e = 'l'; } else if (e === 'g') { v /= 1000; e = 'kg'; }
+    } else {
+      const k = t.match(/\b(\d{1,2})er[\s-]*(?:pack|packung|träger|kiste|tray|karton)?\b/i);
+      if (k && Number(k[1]) > 1) n = Number(k[1]);
+    }
+  }
+  if (!n || n < 2 || n > 48) return null;
+  // Gewichtsware (z. B. "je 100 g") ist kein Gebinde
+  if (e && /^(kg|g)$/i.test(e) && !/[x×]/.test(t)) return null;
+  return { anzahl: n, inhalt: v, einheit: e };
+}
+const fmtInhalt = (v, e) => (v == null ? '' : e === 'l' && v < 1 ? `${String(+(v).toFixed(3)).replace('.', ',')} l` : `${String(+(v).toFixed(3)).replace('.', ',')} ${e || ''}`.trim());
+function mitGebinde(o, g) {
+  if (!g || o.preis == null) return { ...o, stueckzahl: null, stueckPreis: null, gebinde: null };
+  return { ...o, stueckzahl: g.anzahl, stueckPreis: Math.round((o.preis / g.anzahl) * 100) / 100, gebinde: `${g.anzahl} × ${fmtInhalt(g.inhalt, g.einheit)}`.replace(/ × $/, 'er-Pack') };
+}
+
 function mitMarke(marke, name) {
   if (!marke) return name;
   return norm(name).includes(norm(marke)) ? name : `${marke} ${name}`.trim();
@@ -187,7 +216,7 @@ function mgOffer(o) {
   const adv = Array.isArray(o.advertisers) ? o.advertisers[0] : o.advertiser;
   const val = Array.isArray(o.validityDates) ? o.validityDates[0] : o.validity || {};
   const id = o.id;
-  return {
+  return mitGebinde({
     id: `mg-${id}`,
     quelle: 'marktguru',
     marke: first(o.brand?.name, ''),
@@ -203,7 +232,7 @@ function mgOffer(o) {
     // Link zum Prospekt (Blätterkatalog); ohne Prospekt-ID zur Angebotsseite
     link: o.leafletFlightId ? `https://www.marktguru.de/leaflets/${o.leafletFlightId}/page/1` : id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
     angebotLink: id ? `https://www.marktguru.de/offers/${id}` : null,
-  };
+  }, gebinde(o.description, o.quantity, o.volume, o.unit?.shortName));
 }
 
 async function marktguruSuche(query, plz) {
@@ -271,7 +300,7 @@ function kdOffer(o) {
   const prod = Array.isArray(o.products) ? o.products[0] : o.product || {};
   const preis = first(deal?.min, deal?.price, o.price?.amount, typeof o.price === 'number' ? o.price : undefined, o.prices?.[0]?.price);
   const id = first(o.id, o.contentId, o.offerId);
-  return {
+  return mitGebinde({
     id: `kd-${id}`,
     quelle: 'kaufda',
     marke: first(o.brand?.name, prod?.brandName, prod?.brand?.name, typeof o.brand === 'string' ? o.brand : undefined, ''),
@@ -285,7 +314,7 @@ function kdOffer(o) {
     bis: toDay(first(o.validUntil, o.validity?.to, o.endDate)),
     bild: first(o.image?.url, o.imageUrl, o.image, prod?.image?.url, null),
     link: first(o.url, o.deepLink, o.brochureUrl, 'https://www.kaufda.de/'),
-  };
+  }, gebinde(`${o.description || ''} ${o.name || o.title || ''}`));
 }
 
 async function kaufdaSuche(query, plz) {
@@ -316,6 +345,7 @@ async function kaufdaSuche(query, plz) {
 
 // ---------- ntfy ----------
 const euro = (n) => (n == null ? '?' : `${Number(n).toFixed(2).replace('.', ',')} €`);
+const preisText = (o) => (o.stueckPreis != null ? `${euro(o.preis)} (${o.gebinde}, ${euro(o.stueckPreis)}/Stück)` : euro(o.preis));
 const datum = (d) => (d ? d.split('-').reverse().join('.') : '?');
 
 async function ntfy(topic, payload) {
@@ -333,8 +363,8 @@ async function melde(topic, neue, pagesUrl) {
   if (neue.length <= 5) {
     for (const o of neue) {
       const r = await ntfy(topic, {
-        title: `${o.produkt || o.suchbegriff} für ${euro(o.preis)} bei ${o.markt}`,
-        message: `${o.marke ? o.marke + ' – ' : ''}${o.beschreibung ? o.beschreibung.slice(0, 200) + '\n' : ''}Gültig ${datum(o.von)} bis ${datum(o.bis)}`,
+        title: `${o.produkt || o.suchbegriff} für ${o.stueckPreis != null ? euro(o.stueckPreis) + '/Stück' : euro(o.preis)} bei ${o.markt}`,
+        message: `${o.stueckPreis != null ? preisText(o) + '\n' : ''}${o.marke ? o.marke + ' – ' : ''}${o.beschreibung ? o.beschreibung.slice(0, 200) + '\n' : ''}Gültig ${datum(o.von)} bis ${datum(o.bis)}`,
         click: o.link,
         ...(o.bild ? { attach: o.bild } : {}),
         tags: ['shopping_cart'],
@@ -344,7 +374,7 @@ async function melde(topic, neue, pagesUrl) {
   } else {
     const r = await ntfy(topic, {
       title: `${neue.length} neue Angebote gefunden`,
-      message: neue.slice(0, 15).map((o) => `• ${o.produkt} ${euro(o.preis)} – ${o.markt} (bis ${datum(o.bis)})`).join('\n'),
+      message: neue.slice(0, 15).map((o) => `• ${o.produkt} ${preisText(o)} – ${o.markt} (bis ${datum(o.bis)})`).join('\n'),
       ...(pagesUrl ? { click: pagesUrl } : {}),
       tags: ['shopping_cart'],
     });
@@ -398,14 +428,14 @@ async function main() {
     const gefiltert = roh.filter((o) =>
       passt(p.name, o) &&
       marktErlaubt(o.markt, config.maerkte) &&
-      (p.maxPreis == null || p.maxPreis === '' || (o.preis != null && o.preis <= Number(p.maxPreis))) &&
+      (p.maxPreis == null || p.maxPreis === '' || ((o.stueckPreis ?? o.preis) != null && (o.stueckPreis ?? o.preis) <= Number(p.maxPreis))) &&
       (!o.bis || o.bis >= tag));
     log(`"${p.name}": ${roh.length} Rohtreffer, ${gefiltert.length} passend`);
     if (DEBUG) {
       const verworfen = roh.filter((o) => !gefiltert.includes(o)).slice(0, 10);
-      for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${euro(o.preis)} | bis ${o.bis}`);
+      for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | bis ${o.bis}`);
     }
-    for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${euro(o.preis)} | ${o.von} – ${o.bis}`); treffer.push({ ...o, suchbegriff: p.name }); }
+    for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | ${o.von} – ${o.bis}`); treffer.push({ ...o, suchbegriff: p.name }); }
   }
 
   if (DEBUG && fehler.length) log('Fehler:', fehler);
@@ -419,7 +449,7 @@ async function main() {
   const sig = (o) => `${norm(o.markt)}|${norm(o.produkt)}|${o.preis}|${o.bis}`;
   const eindeutig = new Map();
   for (const o of treffer) if (!eindeutig.has(o.id) && ![...eindeutig.values()].some((x) => sig(x) === sig(o))) eindeutig.set(o.id, o);
-  const aktuell = [...eindeutig.values()].sort((a, b) => (a.preis ?? 999) - (b.preis ?? 999));
+  const aktuell = [...eindeutig.values()].sort((a, b) => (a.stueckPreis ?? a.preis ?? 999) - (b.stueckPreis ?? b.preis ?? 999));
 
   const gemeldet = state.gemeldet || {};
   const neue = aktuell.filter((o) => !gemeldet[o.id] && !gemeldet[sig(o)]);

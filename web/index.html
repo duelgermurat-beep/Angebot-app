@@ -39,6 +39,8 @@
   .offer .brand { color: var(--muted); font-size: 13px; }
   .offer .row { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
   .price { font-size: 22px; font-weight: 700; color: var(--accent); }
+  .per { font-size: 14px; font-weight: 600; color: var(--accent); }
+  .pack { font-size: 14px; background: var(--bg); padding: 1px 8px; border-radius: 6px; }
   .old { color: var(--muted); text-decoration: line-through; font-size: 14px; }
   .market { display: inline-block; background: var(--accent-2); color: var(--accent); font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 99px; }
   .valid { color: var(--muted); font-size: 13px; }
@@ -102,7 +104,7 @@
       <div id="prods"></div>
       <div class="field"><button id="addProd" type="button">+ Produkt hinzufügen</button></div>
     </section>
-    <p class="hint">Genaue Suche nach Marke: „Pepsi Zero“ findet keine Coca-Cola Zero. Höchstpreis leer lassen = jeder Preis.</p>
+    <p class="hint">Genaue Suche nach Marke: „Pepsi Zero“ findet keine Coca-Cola Zero. Der Höchstpreis gilt pro Stück – bei Mehrfachpacks (z. B. 6 × 0,25 l) wird automatisch umgerechnet. Leer lassen = jeder Preis.</p>
 
     <section class="card">
       <h2>Märkte</h2>
@@ -233,7 +235,7 @@ function renderOffers(data) {
     }
     const sorted = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
     for (const { name: g, items } of sorted) {
-      items.sort((a, b) => (a.preis ?? 999) - (b.preis ?? 999));
+      items.sort((a, b) => (a.stueckPreis ?? a.preis ?? 999) - (b.stueckPreis ?? b.preis ?? 999));
       html += `<div class="group">${esc(g)}<span class="count">${items.length}</span></div>`;
       for (const o of items) {
         const startet = o.von && o.von > tag;
@@ -243,7 +245,10 @@ function renderOffers(data) {
             <div class="name">${esc(o.produkt)}</div>
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
-            <div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>
+            ${o.stueckPreis != null
+              ? `<div class="row"><span class="price">${euro(o.stueckPreis)}</span><span class="per">pro Stück</span></div>
+                 <div class="row"><span class="pack">${esc(o.gebinde)} für ${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`
+              : `<div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`}
             ${o.markt && marktGruppe(o.markt) !== o.markt ? `<div class="brand">🏪 ${esc(o.markt)}</div>` : ''}
             <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
@@ -258,7 +263,7 @@ function renderOffers(data) {
 function prodRow(p = { name: '', maxPreis: null }) {
   const d = document.createElement('div');
   d.className = 'field prod';
-  d.innerHTML = `<input class="name" placeholder="z. B. Pepsi Zero" value="${esc(p.name)}"><input class="max" inputmode="decimal" placeholder="max. €" value="${p.maxPreis == null ? '' : String(p.maxPreis).replace('.', ',')}"><button class="x" type="button" aria-label="Entfernen">×</button>`;
+  d.innerHTML = `<input class="name" placeholder="z. B. Pepsi Zero" value="${esc(p.name)}"><input class="max" inputmode="decimal" placeholder="max. €/Stück" value="${p.maxPreis == null ? '' : String(p.maxPreis).replace('.', ',')}"><button class="x" type="button" aria-label="Entfernen">×</button>`;
   d.querySelector('.x').onclick = () => d.remove();
   $('#prods').appendChild(d);
 }
