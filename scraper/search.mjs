@@ -209,6 +209,14 @@ function mitGebinde(o, g) {
   return { ...o, stueckzahl: g.anzahl, stueckPreis: Math.round((o.preis / g.anzahl) * 100) / 100, gebinde: `${g.anzahl} × ${fmtInhalt(g.inhalt, g.einheit)}`.replace(/ × $/, 'er-Pack') };
 }
 
+// Märkte derselben Kette einheitlich benennen (E center → EDEKA, Netto Marken-Discount → Netto)
+export function marktName(m) {
+  const n = norm(m).replace(/ /g, '');
+  if (/^(edeka|ecenter|eaktiv|eneukauf|ediska|nahundgut)/.test(n)) return 'EDEKA';
+  if (/^netto/.test(n) && !/^nettocity/.test(n)) return 'Netto';
+  return m;
+}
+
 function mitMarke(marke, name) {
   if (!marke) return name;
   return norm(name).includes(norm(marke)) ? name : `${marke} ${name}`.trim();
@@ -227,13 +235,14 @@ function mgOffer(o) {
     preis: typeof o.price === 'number' ? o.price : o.price ? Number(o.price) : null,
     alterPreis: first(o.oldPrice, o.regularPrice, null),
     grundpreis: o.referencePrice ? `${Number(o.referencePrice).toFixed(2).replace('.', ',')} €/${o.unit?.shortName || o.unit?.name || 'Einheit'}` : null,
-    markt: first(adv?.name, adv?.uniqueName, ''),
+    markt: marktName(first(adv?.name, adv?.uniqueName, '')),
+    marktSlug: adv?.uniqueName || null,
     von: toDay(first(val?.from, o.validFrom)),
     bis: toDay(first(val?.to, o.validTo)),
     bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/large.jpg` : null,
     // Link zum Prospekt (Blätterkatalog); ohne Prospekt-ID zur Angebotsseite
-    link: o.leafletFlightId ? `https://www.marktguru.de/leaflets/${o.leafletFlightId}/page/1` : id ? `https://www.marktguru.de/offers/${id}` : 'https://www.marktguru.de/',
-    angebotLink: id ? `https://www.marktguru.de/offers/${id}` : null,
+    // wird später auf den passenden Prospekt gesetzt (prospektLinks)
+    link: adv?.uniqueName ? `https://www.marktguru.de/rp/${adv.uniqueName}-prospekte` : 'https://www.marktguru.de/prospekte',
   }, gebinde(o.description, o.quantity, o.volume, o.unit?.shortName));
 }
 
@@ -254,36 +263,41 @@ async function marktguruSuche(query, plz) {
     dbg('1. Ergebnis roh:', short(list[0], 4000));
   }
   if (DEBUG) for (const o of list) dbg(`roh: ${o.advertisers?.[0]?.name} | ${o.brand?.name} ${o.product?.name} | ${o.price} € | qty=${o.quantity} vol=${o.volume} unit=${o.unit?.shortName} ref=${o.referencePrice} | ${String(o.description || '').slice(0, 160)}`);
-  if (DEBUG && list[0] && !pruefeUrls.done) { pruefeUrls.done = true; await pruefeUrls(list[0]); }
   return list.map(mgOffer);
 }
 
-async function pruefeUrls(o) {
-  const id = o.id, lf = o.leafletFlightId, adv = o.advertisers?.[0] || {};
-  const retId = String(adv.id || '').replace('retailers/', '');
-  const { apiKey, clientKey } = await marktguruKeys();
-  const api = { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' };
-  const zip = process.env.DBG_ZIP || '89407';
-  const kandidaten = [
-    `${MG_API}/retailers/${retId}/leaflets?as=web&zipCode=${zip}`,
-    `${MG_API}/retailers/${retId}/leaflets?as=web&zipCode=${zip}&limit=10&offset=0`,
-    `${MG_API}/leaflets?as=web&zipCode=${zip}&limit=5`,
-    `${MG_API}/leaflets/search?as=web&zipCode=${zip}&limit=5`,
-    `${MG_API}/leaflets/search?as=web&zipCode=${zip}&q=${encodeURIComponent(adv.name || '')}&limit=5`,
-    `${MG_API}/offers/search?as=web&zipCode=${zip}&q=red%20bull&limit=1&include=leaflet`,
-    `${MG_API}/leaflet-flights/${lf}/leaflets?as=web`,
-    `${MG_API}/flights/${lf}?as=web`,
-  ];
-  for (const u of kandidaten) {
-    try { const r = await fetch(u, { headers: api, signal: AbortSignal.timeout(15000) }); dbg(`API ${r.status} ${u}: ${short(await r.text(), 1200)}`); } catch (e) { dbg(`API FEHLER ${u}: ${e.message}`); }
-  }
-  // Prospekt-Objekte im JSON der Startseite ansehen
+
+// Prospekt zum Angebot finden: Die Prospektseite des Marktes (/rp/<markt>-prospekte) listet
+// die aktuellen Prospekte mit Zeitraum. Genommen wird der, dessen Zeitraum zum Angebot passt.
+const prospektCache = new Map();
+async function prospekteVon(slug) {
+  if (prospektCache.has(slug)) return prospektCache.get(slug);
+  let liste = [];
   try {
-    const h = await (await fetch('https://www.marktguru.de/', { headers: { 'user-agent': UA } })).text();
-    const i = h.indexOf('6782423');
-    dbg(`Startseite um Prospekt-ID: ${i >= 0 ? h.slice(Math.max(0, i - 700), i + 900) : 'nicht gefunden'}`);
-    dbg(`Retailer-Seite: /rp/${adv.uniqueName}-prospekte`);
-  } catch (e) { dbg('Startseite: ' + e.message); }
+    const r = await http(`https://www.marktguru.de/rp/${slug}-prospekte`);
+    const h = await r.text();
+    for (const m of h.matchAll(/href="\/leaflets\/(\d+)\/page\/0"[\s\S]{0,1500}?class="dates">\s*([^<]*?)\s*</g)) {
+      const d = m[2].match(/(\d{1,2})\.(\d{1,2})\.(?:\d{2,4})?\s*-\s*(\d{1,2})\.(\d{1,2})\./);
+      liste.push({ id: m[1], von: d ? [d[2], d[1]] : null, bis: d ? [d[4], d[3]] : null, text: m[2] });
+    }
+    dbg(`Prospekte ${slug}: ${liste.length ? liste.map((x) => `${x.id} (${x.text})`).join(', ') : 'keine gefunden'}`);
+  } catch (e) { dbg(`Prospekte ${slug}: ${e.message}`); }
+  prospektCache.set(slug, liste);
+  return liste;
+}
+const mmtt = (iso) => (iso ? iso.slice(5) : null); // "2026-12-07" -> "12-07"
+async function prospektLinks(angebote) {
+  for (const o of angebote) {
+    if (o.quelle !== 'marktguru' || !o.marktSlug) continue;
+    const liste = await prospekteVon(o.marktSlug);
+    if (!liste.length) continue;
+    const key = (p) => `${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}`;
+    // passender Zeitraum (Monat-Tag-Vergleich; Jahreswechsel: dann gilt der erste Prospekt)
+    const passt = liste.find((p) => p.von && key(p.von) === mmtt(o.von) && key(p.bis) === mmtt(o.bis))
+      || liste.find((p) => p.von && key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis))
+      || (liste.length === 1 ? liste[0] : null);
+    if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
+  }
 }
 
 // ---------- Quelle 2: kaufda (Ersatz) ----------
@@ -446,7 +460,8 @@ async function main() {
       const verworfen = roh.filter((o) => !gefiltert.includes(o)).slice(0, 10);
       for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | bis ${o.bis}`);
     }
-    for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | ${o.von} – ${o.bis}`); treffer.push({ ...o, suchbegriff: p.name }); }
+    await prospektLinks(gefiltert);
+    for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | ${o.von} – ${o.bis} | ${o.link}`); treffer.push({ ...o, suchbegriff: p.name }); }
   }
 
   if (DEBUG && fehler.length) log('Fehler:', fehler);

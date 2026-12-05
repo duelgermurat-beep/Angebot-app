@@ -230,7 +230,7 @@ function renderOffers(data) {
     // nach Supermarkt gruppieren (Groß-/Kleinschreibung egal), Märkte alphabetisch, darin nach Preis
     const groups = {};
     for (const o of list) {
-      const name = marktGruppe(o.markt);
+      const name = marktGruppe(o.markt); o.markt = name;
       (groups[name.toLowerCase()] ||= { name, items: [] }).items.push(o);
     }
     const sorted = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
@@ -249,7 +249,6 @@ function renderOffers(data) {
               ? `<div class="row"><span class="price">${euro(o.stueckPreis)}</span><span class="per">pro Stück</span></div>
                  <div class="row"><span class="pack">${esc(o.gebinde)} für ${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`
               : `<div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`}
-            ${o.markt && marktGruppe(o.markt) !== o.markt ? `<div class="brand">🏪 ${esc(o.markt)}</div>` : ''}
             <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
           </div></a>`;
