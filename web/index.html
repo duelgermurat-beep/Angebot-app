@@ -205,6 +205,15 @@ async function loadOffers() {
   renderOffers(data);
 }
 
+// Märkte derselben Kette zusammenfassen (E center → EDEKA, Netto Marken-Discount → Netto)
+function marktGruppe(markt) {
+  const m = String(markt || 'Sonstige').trim();
+  const n = m.toLowerCase().replace(/[^a-z0-9äöü]/g, '');
+  if (/^(edeka|ecenter|eaktiv|eneukauf|ediska|nahundgut)/.test(n)) return 'EDEKA';
+  if (/^netto/.test(n) && !/^nettocity/.test(n)) return 'Netto';
+  return m;
+}
+
 function renderOffers(data) {
   lastStand = data.aktualisiert || null;
   const tag = heute();
@@ -219,8 +228,8 @@ function renderOffers(data) {
     // nach Supermarkt gruppieren (Groß-/Kleinschreibung egal), Märkte alphabetisch, darin nach Preis
     const groups = {};
     for (const o of list) {
-      const key = String(o.markt || 'Sonstige').trim().toLowerCase();
-      (groups[key] ||= { name: o.markt || 'Sonstige', items: [] }).items.push(o);
+      const name = marktGruppe(o.markt);
+      (groups[name.toLowerCase()] ||= { name, items: [] }).items.push(o);
     }
     const sorted = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }));
     for (const { name: g, items } of sorted) {
@@ -235,6 +244,7 @@ function renderOffers(data) {
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
             <div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>
+            ${o.markt && marktGruppe(o.markt) !== o.markt ? `<div class="brand">🏪 ${esc(o.markt)}</div>` : ''}
             <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
           </div></a>`;
