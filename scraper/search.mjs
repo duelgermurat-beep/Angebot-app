@@ -237,6 +237,8 @@ function mgOffer(o) {
     grundpreis: o.referencePrice ? `${Number(o.referencePrice).toFixed(2).replace('.', ',')} €/${o.unit?.shortName || o.unit?.name || 'Einheit'}` : null,
     markt: marktName(first(adv?.name, adv?.uniqueName, '')),
     marktSlug: adv?.uniqueName || null,
+    marktId: adv?.id || null,
+    flightId: o.leafletFlightId ?? null,
     von: toDay(first(val?.from, o.validFrom)),
     bis: toDay(first(val?.to, o.validTo)),
     bild: id ? `https://mg2de.b-cdn.net/api/v1/offers/${id}/images/default/0/large.jpg` : null,
@@ -307,25 +309,31 @@ async function angebotsSeiten(leafletId) {
   return seiten;
 }
 
-async function probe2(o) {
-  const offerId = o.id.replace('mg-', '');
-  const { apiKey, clientKey } = await marktguruKeys();
-  const api = { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' };
-  const z = '89407';
-  for (const u of [`${MG_API}/offers/${offerId}?as=web`, `${MG_API}/offers/${offerId}?as=web&zipCode=${z}`,
-    `${MG_API}/offers/search?as=mobile&limit=1&q=red%20bull%20organics&zipCode=${z}`,
-    `${MG_API}/leaflets?as=web&zipCode=${z}&limit=3`, `${MG_API}/leafletflights?as=web&zipCode=${z}&limit=3`,
-    `${MG_API}/retailers/${o.marktSlug}/leaflets?as=web&zipCode=${z}`, `${MG_API}/retailers/127093?as=web&zipCode=${z}`,
-    `${MG_API}/stores/search?as=web&zipCode=${z}&limit=2`, `${MG_API}/flights/search?as=web&zipCode=${z}&limit=3`, `${MG_API}/leaflets/flights?as=web&zipCode=${z}&limit=3`]) {
-    try { const r = await fetch(u, { headers: api, signal: AbortSignal.timeout(15000) }); const t = await r.text(); dbg(`P2 ${r.status} ${u}: ${short(t, 900)}`); } catch (e) { dbg(`P2 FEHLER ${u}: ${e.message}`); }
-  }
+// Alle Prospekte für die PLZ (regional richtig): Prospekt-Nummer, Markt, Zeitraum
+const flightCache = new Map();
+async function prospekteFuerPlz(plz) {
+  if (flightCache.has(plz)) return flightCache.get(plz);
+  const liste = [];
+  try {
+    const { apiKey, clientKey } = await marktguruKeys();
+    for (let offset = 0; offset < 500; offset += 100) {
+      const r = await http(`${MG_API}/leafletflights?as=web&zipCode=${plz}&limit=100&offset=${offset}`, { headers: { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' } });
+      if (!r.ok) break;
+      const j = await r.json();
+      for (const f of j.results || []) liste.push({ flightId: f.id, markt: f.advertiser?.id, id: String(f.mainLeafletId), von: toDay(f.validFrom), bis: toDay(f.validTo) });
+      if (!j.results?.length || offset + 100 >= (j.totalResults || 0)) break;
+    }
+    dbg(`Prospekte für PLZ ${plz}: ${liste.length}`);
+  } catch (e) { dbg(`Prospekte für PLZ: ${e.message}`); }
+  flightCache.set(plz, liste);
+  return liste;
 }
 
-async function prospektLinks(angebote) {
+async function prospektLinks(angebote, plz) {
+  const regional = await prospekteFuerPlz(plz);
   for (const o of angebote) {
     if (o.quelle !== 'marktguru' || !o.marktSlug) continue;
     const liste = await prospekteVon(o.marktSlug);
-    if (!liste.length) continue;
     const key = (p) => `${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}`;
     // passender Zeitraum (Monat-Tag-Vergleich; Jahreswechsel: dann gilt der erste Prospekt)
     const tage = (p) => { const v = new Date(`2000-${key(p.von)}`), b = new Date(`2000-${key(p.bis)}`); return (b - v) / 864e5; };
@@ -336,9 +344,13 @@ async function prospektLinks(angebote) {
     const passt = sortiert.find(deckt) || sortiert.find((p) => ueberlappt(p) && !p.abgelaufen);
     if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
     // Prospekt suchen, der genau dieses Angebot enthält, und direkt dessen Seite öffnen
-    if (DEBUG && o.markt === 'EDEKA' && !probe2.done) { probe2.done = true; dbg(`EDEKA-Kandidaten: ${sortiert.filter(ueberlappt).map((p) => p.id).join(',')}`); await probe2(o); }
     const offerId = o.id.replace('mg-', '');
-    for (const p of sortiert.filter(ueberlappt).slice(0, 12)) {
+    const regionalPassend = regional.filter((f) => f.markt === o.marktId && f.bis >= o.von && f.von <= o.bis);
+    regionalPassend.sort((x, y) => (y.flightId === o.flightId) - (x.flightId === o.flightId));
+    if (regionalPassend[0]) o.link = `https://www.marktguru.de/leaflets/${regionalPassend[0].id}/page/0`;
+    const kandidaten = [...new Set([...regionalPassend.map((f) => f.id), ...sortiert.filter(ueberlappt).map((p) => p.id)])].slice(0, 15);
+    for (const id of kandidaten) {
+      const p = { id };
       const seiten = await angebotsSeiten(p.id);
       if (seiten.has(offerId)) {
         o.link = `https://www.marktguru.de/leaflets/${p.id}/page/${seiten.get(offerId)}`;
@@ -509,7 +521,7 @@ async function main() {
       const verworfen = roh.filter((o) => !gefiltert.includes(o)).slice(0, 10);
       for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | bis ${o.bis}`);
     }
-    await prospektLinks(gefiltert);
+    await prospektLinks(gefiltert, plz);
     for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | ${o.von} – ${o.bis} | ${o.link}`); treffer.push({ ...o, suchbegriff: p.name }); }
   }
 
