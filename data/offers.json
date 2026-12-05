@@ -1,9 +1,25 @@
 {
   "letzteSuche": "2026-12-05",
-  "aktualisiert": "2026-12-05T19:12:27.567Z",
+  "aktualisiert": "2026-12-05T19:20:57.031Z",
   "quelle": "marktguru",
   "fehler": [],
   "angebote": [
+    {
+      "id": "mg-25927212",
+      "quelle": "marktguru",
+      "marke": "Haribo",
+      "produkt": "Haribo Fruchtgummi",
+      "beschreibung": "versch. Sorten 160 g – 175 g",
+      "preis": 0.69,
+      "grundpreis": "3,94 €/kg",
+      "markt": "Netto Marken-Discount",
+      "von": "2026-12-03",
+      "bis": "2026-12-05",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/25927212/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/303577/page/1",
+      "angebotLink": "https://www.marktguru.de/offers/25927212",
+      "suchbegriff": "Haribo"
+    },
     {
       "id": "mg-25947237",
       "quelle": "marktguru",
@@ -69,6 +85,22 @@
       "suchbegriff": "Reb bull"
     },
     {
+      "id": "mg-25955232",
+      "quelle": "marktguru",
+      "marke": "Haribo",
+      "produkt": "Haribo Maoam Kracher",
+      "beschreibung": "200 g versch. Sorten",
+      "preis": 1.29,
+      "grundpreis": "6,45 €/kg",
+      "markt": "Netto Marken-Discount",
+      "von": "2026-11-30",
+      "bis": "2026-12-05",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/25955232/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/303577/page/1",
+      "angebotLink": "https://www.marktguru.de/offers/25955232",
+      "suchbegriff": "Haribo"
+    },
+    {
       "id": "mg-25929812",
       "quelle": "marktguru",
       "marke": "Red Bull",
@@ -83,6 +115,22 @@
       "link": "https://www.marktguru.de/leaflets/303577/page/1",
       "angebotLink": "https://www.marktguru.de/offers/25929812",
       "suchbegriff": "Reb bull"
+    },
+    {
+      "id": "mg-25947797",
+      "quelle": "marktguru",
+      "marke": "Haribo",
+      "produkt": "Haribo Minis Fruchtgummi",
+      "beschreibung": "HINWEIS: MIT APP 0,10€ REWE BONUS versch. Sorten, je 250-g-Btl.",
+      "preis": 1.79,
+      "grundpreis": "7,16 €/kg",
+      "markt": "REWE",
+      "von": "2026-11-30",
+      "bis": "2026-12-05",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/25947797/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/303442/page/1",
+      "angebotLink": "https://www.marktguru.de/offers/25947797",
+      "suchbegriff": "Haribo"
     },
     {
       "id": "mg-25880857",
@@ -115,6 +163,12 @@
     "mg-25880857": "2026-12-05",
     "lidl|red bull energy drink|5.29|2026-12-05": "2026-12-05",
     "mg-25918907": "2026-12-05",
-    "e center|red bull energy drink|0.99|2026-12-05": "2026-12-05"
+    "e center|red bull energy drink|0.99|2026-12-05": "2026-12-05",
+    "mg-25927212": "2026-12-05",
+    "netto marken discount|haribo fruchtgummi|0.69|2026-12-05": "2026-12-05",
+    "mg-25955232": "2026-12-05",
+    "netto marken discount|haribo maoam kracher|1.29|2026-12-05": "2026-12-05",
+    "mg-25947797": "2026-12-05",
+    "rewe|haribo minis fruchtgummi|1.79|2026-12-05": "2026-12-05"
   }
 }
