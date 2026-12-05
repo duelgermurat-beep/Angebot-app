@@ -39,7 +39,7 @@
   .offer .brand { color: var(--muted); font-size: 13px; }
   .offer .row { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
   .price { font-size: 22px; font-weight: 700; color: var(--accent); }
-  .per { font-size: 14px; font-weight: 600; color: var(--accent); }
+  .per { font-size: 15px; font-weight: 700; color: var(--accent); background: var(--accent-2); padding: 2px 8px; border-radius: 8px; }
   .pack { font-size: 14px; background: var(--bg); padding: 1px 8px; border-radius: 6px; }
   .old { color: var(--muted); text-decoration: line-through; font-size: 14px; }
   .market { display: inline-block; background: var(--accent-2); color: var(--accent); font-weight: 600; font-size: 13px; padding: 2px 8px; border-radius: 99px; }
@@ -245,10 +245,8 @@ function renderOffers(data) {
             <div class="name">${esc(o.produkt)}</div>
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
-            ${o.stueckPreis != null
-              ? `<div class="row"><span class="price">${euro(o.stueckPreis)}</span><span class="per">pro Stück</span></div>
-                 <div class="row"><span class="pack">${esc(o.gebinde)} für ${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`
-              : `<div class="row"><span class="price">${euro(o.preis)}</span>${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>`}
+            ${`<div class="row"><span class="price">${euro(o.preis)}</span>${o.stueckPreis != null ? `<span class="per">= ${euro(o.stueckPreis)}/Stück</span>` : ''}${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}</div>`
+              + (o.gebinde || o.grundpreis ? `<div class="row">${o.gebinde ? `<span class="pack">${esc(o.gebinde)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>` : '')}
             <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt ›</span></div>
           </div></a>`;

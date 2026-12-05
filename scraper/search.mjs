@@ -276,14 +276,12 @@ async function prospekteVon(slug) {
   try {
     const r = await http(`https://www.marktguru.de/rp/${slug}-prospekte`);
     const h = await r.text();
-    for (const m of h.matchAll(/href="\/leaflets\/(\d+)\/page\/0"[\s\S]{0,1500}?class="dates">\s*([^<]*?)\s*</g)) {
-      const d = m[2].match(/(\d{1,2})\.(\d{1,2})\.(?:\d{2,4})?\s*-\s*(\d{1,2})\.(\d{1,2})\./);
-      liste.push({ id: m[1], von: d ? [d[2], d[1]] : null, bis: d ? [d[4], d[3]] : null, text: m[2] });
-    }
-    if (DEBUG && !liste.length) {
-      const i = h.indexOf('/leaflets/');
-      dbg(`rp-Seite ${slug}: HTTP ${r.status}, ${h.length} Zeichen, Titel=${(h.match(/<title>([^<]*)/) || [])[1]}, /leaflets/-Vorkommen=${h.split('/leaflets/').length - 1}`);
-      dbg(`rp-Ausschnitt: ${i >= 0 ? h.slice(i - 200, i + 1500) : h.slice(0, 1500)}`);
+    // Jeder Prospekt ist ein <li> in der "leaflet-list": Bild-URL enthält die Prospekt-Nummer, dazu "Gültig: TT.MM. - TT.MM."
+    for (const li of h.split(/<li class="/).slice(1)) {
+      const idm = li.match(/\/leaflets\/(\d+)\/images/);
+      const dm = li.match(/Gültig:<\/dt>\s*<dd>\s*(\d{1,2})\.(\d{1,2})\.\s*-\s*(\d{1,2})\.(\d{1,2})\./);
+      if (!idm || !dm) continue;
+      liste.push({ id: idm[1], von: [dm[2], dm[1]], bis: [dm[4], dm[3]], text: `${dm[1]}.${dm[2]}.-${dm[3]}.${dm[4]}.`, abgelaufen: /^expired/.test(li) });
     }
     dbg(`Prospekte ${slug}: ${liste.length ? liste.map((x) => `${x.id} (${x.text})`).join(', ') : 'keine gefunden'}`);
   } catch (e) { dbg(`Prospekte ${slug}: ${e.message}`); }
@@ -298,9 +296,9 @@ async function prospektLinks(angebote) {
     if (!liste.length) continue;
     const key = (p) => `${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}`;
     // passender Zeitraum (Monat-Tag-Vergleich; Jahreswechsel: dann gilt der erste Prospekt)
-    const passt = liste.find((p) => p.von && key(p.von) === mmtt(o.von) && key(p.bis) === mmtt(o.bis))
-      || liste.find((p) => p.von && key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis))
-      || (liste.length === 1 ? liste[0] : null);
+    const passt = liste.find((p) => key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis) && !p.abgelaufen)
+      || liste.find((p) => key(p.von) <= mmtt(o.von) && key(p.bis) >= mmtt(o.bis))
+      || liste.find((p) => key(p.bis) >= mmtt(o.von) && key(p.von) <= mmtt(o.bis) && !p.abgelaufen);
     if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
   }
 }
