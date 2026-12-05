@@ -290,22 +290,21 @@ async function prospekteVon(slug) {
   return liste;
 }
 const mmtt = (iso) => (iso ? iso.slice(5) : null); // "2026-12-07" -> "12-07"
-async function seitenProbe(o, leafletId) {
-  const offerId = o.id.replace('mg-', '');
-  const { apiKey, clientKey } = await marktguruKeys();
-  const api = { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' };
-  for (const u of [`${MG_API}/leaflets/${leafletId}`, `${MG_API}/leaflets/${leafletId}/pages`, `${MG_API}/leaflets/${leafletId}/offers`, `${MG_API}/leaflets/${leafletId}/pages/0`, `${MG_API}/leaflets/${leafletId}?as=web`]) {
-    try { const r = await fetch(u, { headers: api, signal: AbortSignal.timeout(15000) }); const t = await r.text(); const i = t.indexOf(offerId);
-      dbg(`PROBE API ${r.status} ${u} len=${t.length} offerId@${i}: ${short(t, 800)}${i >= 0 ? ' ### KONTEXT: ' + t.slice(Math.max(0, i - 400), i + 300) : ''}`);
-    } catch (e) { dbg(`PROBE API FEHLER ${u}: ${e.message}`); }
-  }
-  for (const u of [`https://www.marktguru.de/leaflets/${leafletId}/page/0`, `https://www.marktguru.de/offers/${offerId}`]) {
-    try { const r = await fetch(u, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15000) }); const t = await r.text(); const i = t.indexOf(offerId);
-      const scripts = [...t.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((x) => x.length > 200).map((x) => x.slice(0, 300));
-      dbg(`PROBE SEITE ${r.status} ${u} len=${t.length} offerId@${i} ${i >= 0 ? 'KONTEXT: ' + t.slice(Math.max(0, i - 500), i + 300) : ''}`);
-      dbg(`PROBE Scripts: ${JSON.stringify(scripts).slice(0, 1500)}`);
-    } catch (e) { dbg(`PROBE SEITE FEHLER ${u}: ${e.message}`); }
-  }
+// Prospekt-Details aus der API: enthält alle Angebote mit Seitennummer (pageIndex)
+const leafletCache = new Map();
+async function angebotsSeiten(leafletId) {
+  if (leafletCache.has(leafletId)) return leafletCache.get(leafletId);
+  const seiten = new Map();
+  try {
+    const { apiKey, clientKey } = await marktguruKeys();
+    const r = await http(`${MG_API}/leaflets/${leafletId}?as=web`, { headers: { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' } });
+    if (r.ok) {
+      const t = await r.text();
+      for (const m of t.matchAll(/"id":"offers\/(\d+)"[^{}]*?(?:\{[^{}]*\}[^{}]*?)?"pageIndex":(\d+)/g)) seiten.set(m[1], Number(m[2]));
+    }
+  } catch (e) { dbg(`Prospekt ${leafletId}: ${e.message}`); }
+  leafletCache.set(leafletId, seiten);
+  return seiten;
 }
 
 async function prospektLinks(angebote) {
@@ -322,7 +321,16 @@ async function prospektLinks(angebote) {
     const sortiert = [...liste].sort((x, y) => (x.abgelaufen - y.abgelaufen) || (tage(x) - tage(y)));
     const passt = sortiert.find(deckt) || sortiert.find((p) => ueberlappt(p) && !p.abgelaufen);
     if (passt) o.link = `https://www.marktguru.de/leaflets/${passt.id}/page/0`;
-    if (DEBUG && passt && !seitenProbe.done && o.markt === 'REWE') { seitenProbe.done = true; await seitenProbe(o, passt.id); }
+    // Prospekt suchen, der genau dieses Angebot enthält, und direkt dessen Seite öffnen
+    const offerId = o.id.replace('mg-', '');
+    for (const p of sortiert.filter(ueberlappt).slice(0, 12)) {
+      const seiten = await angebotsSeiten(p.id);
+      if (seiten.has(offerId)) {
+        o.link = `https://www.marktguru.de/leaflets/${p.id}/page/${seiten.get(offerId)}`;
+        o.prospektSeite = seiten.get(offerId) + 1;
+        break;
+      }
+    }
   }
 }
 
