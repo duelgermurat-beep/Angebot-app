@@ -80,10 +80,26 @@
   #toast.action { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
   #toast button { background: transparent; color: #ffd60a; padding: 0; font-size: 14px; }
   .swipe { position: relative; margin: 10px 0; border-radius: 14px; overflow: hidden; }
-  .swipe .bg { opacity: 0; background: #e5383b; position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 22px; color: #fff; font-weight: 700; font-size: 15px; }
-  .swipe.moving .bg { opacity: 1; }
+  .swipe .bg { opacity: 0; position: absolute; inset: 0; display: flex; align-items: center; color: #fff; font-weight: 700; font-size: 15px; }
+  .swipe .bg.links { background: #e5383b; justify-content: flex-end; padding-right: 22px; }
+  .swipe .bg.rechts { background: #1f8a4c; justify-content: flex-start; padding-left: 22px; }
+  .swipe.nach-links .bg.links, .swipe.nach-rechts .bg.rechts { opacity: 1; }
   .swipe .offer { margin: 0; position: relative; touch-action: pan-y; will-change: transform; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .swipe.gone { transition: height .25s ease, margin .25s ease, opacity .25s; opacity: 0; margin: 0; }
+  .onlist { display: inline-block; font-size: 12px; font-weight: 600; color: var(--ok); margin-left: 6px; }
+  .liste-item { display: flex; align-items: center; gap: 12px; background: var(--card); padding: 12px; border-radius: 14px; touch-action: pan-y; position: relative; -webkit-user-select: none; user-select: none; }
+  .liste-item .check { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); background: transparent; padding: 0; display: grid; place-items: center; color: #fff; font-size: 16px; }
+  .liste-item.done .check { background: var(--ok); border-color: var(--ok); }
+  .liste-item img, .liste-item .noimg { width: 52px; height: 52px; border-radius: 8px; object-fit: contain; background: #fff; flex: none; }
+  .liste-item .noimg { display: grid; place-items: center; font-size: 22px; background: var(--bg); }
+  .liste-item .txt { flex: 1; min-width: 0; }
+  .liste-item .n { font-weight: 600; line-height: 1.25; }
+  .liste-item .d { color: var(--muted); font-size: 13px; }
+  .liste-item.done .n, .liste-item.done .d { text-decoration: line-through; color: var(--muted); }
+  .liste-item .x { flex: none; }
+  .liste-item .abgelaufen { color: var(--warn); font-size: 12px; font-weight: 600; }
+  nav .badge { position: absolute; margin-left: 22px; margin-top: -4px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px; line-height: 18px; }
+  nav button { position: relative; }
   .hint-swipe { color: var(--muted); font-size: 12px; text-align: center; margin: 4px 0 0; }
 </style>
 </head>
@@ -98,6 +114,10 @@
     <button class="primary" id="run" type="button">🔍 Jetzt suchen</button>
     <p class="hint" id="runInfo"></p>
     <div id="offers"></div>
+  </div>
+
+  <div id="view-liste" class="hidden">
+    <div id="liste"></div>
   </div>
 
   <div id="view-settings" class="hidden">
@@ -145,6 +165,7 @@
 
 <nav>
   <button class="on" data-view="offers"><span class="ic">🏷️</span>Angebote</button>
+  <button data-view="liste"><span class="ic">🛒</span>Einkaufsliste<span class="badge hidden" id="listeBadge"></span></button>
   <button data-view="settings"><span class="ic">⚙️</span>Einstellungen</button>
 </nav>
 <div id="toast"></div>
@@ -255,33 +276,102 @@ function ausblenden(o, el) {
   setTimeout(() => renderOffers(lastData), 260);
   toast(`„${o.produkt}“ ausgeblendet`, 5000, { text: 'Rückgängig', fn: () => { const h2 = hidden(); delete h2[o.id]; setHidden(h2); renderOffers(lastData); } });
 }
+// Wischgeste für ein Element: links/rechts = Funktion, die beim Loslassen weit genug ausgeführt wird
+function wischen(wrap, card, { links, rechts }) {
+  let startX = 0, startY = 0, dx = 0, aktiv = false, horizontal = null, geswiped = false;
+  card.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; startX = e.clientX; startY = e.clientY; dx = 0; aktiv = true; horizontal = null; geswiped = false; card.style.transition = 'none'; });
+  card.addEventListener('pointermove', (e) => {
+    if (!aktiv) return;
+    const mx = e.clientX - startX, my = e.clientY - startY;
+    if (horizontal === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) { horizontal = Math.abs(mx) > Math.abs(my); if (horizontal) card.setPointerCapture?.(e.pointerId); }
+    if (!horizontal) return;
+    dx = mx;
+    if (!links && dx < 0) dx = 0;   // nur erlaubte Richtungen
+    if (!rechts && dx > 0) dx = 0;
+    wrap.classList.toggle('nach-links', dx < 0);
+    wrap.classList.toggle('nach-rechts', dx > 0);
+    card.style.transform = `translateX(${dx}px)`;
+    if (Math.abs(dx) > 10) geswiped = true;
+  });
+  const zurueck = () => { card.style.transform = ''; setTimeout(() => wrap.classList.remove('nach-links', 'nach-rechts'), 200); };
+  const ende = () => {
+    if (!aktiv) return; aktiv = false;
+    card.style.transition = 'transform .2s ease';
+    const schwelle = Math.min(120, card.offsetWidth * 0.3);
+    if (dx < -schwelle && links) { card.style.transform = 'translateX(-110%)'; links(); }
+    else if (dx > schwelle && rechts) { zurueck(); rechts(); }
+    else zurueck();
+  };
+  card.addEventListener('pointerup', ende);
+  card.addEventListener('pointercancel', ende);
+  // nach einem Wisch den Link nicht öffnen
+  card.addEventListener('click', (e) => { if (geswiped) { e.preventDefault(); e.stopPropagation(); geswiped = false; } }, true);
+}
+
 function swipeAktivieren(container, list) {
   container.querySelectorAll('.swipe').forEach((wrap) => {
     const card = wrap.querySelector('.offer');
     const o = list.find((x) => x.id === wrap.dataset.id);
-    let startX = 0, startY = 0, dx = 0, aktiv = false, horizontal = null, geswiped = false;
-    card.addEventListener('pointerdown', (e) => { startX = e.clientX; startY = e.clientY; dx = 0; aktiv = true; horizontal = null; geswiped = false; card.style.transition = 'none'; });
-    card.addEventListener('pointermove', (e) => {
-      if (!aktiv) return;
-      const mx = e.clientX - startX, my = e.clientY - startY;
-      if (horizontal === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) { horizontal = Math.abs(mx) > Math.abs(my); if (horizontal) card.setPointerCapture?.(e.pointerId); }
-      if (!horizontal) return;
-      dx = Math.min(0, mx);
-      wrap.classList.toggle('moving', dx < 0);
-      card.style.transform = `translateX(${dx}px)`;
-      if (Math.abs(dx) > 10) geswiped = true;
-    });
-    const ende = () => {
-      if (!aktiv) return; aktiv = false;
-      card.style.transition = 'transform .2s ease';
-      if (dx < -Math.min(120, card.offsetWidth * 0.3)) { card.style.transform = 'translateX(-110%)'; ausblenden(o, wrap); }
-      else { card.style.transform = ''; setTimeout(() => wrap.classList.remove('moving'), 200); }
-    };
-    card.addEventListener('pointerup', ende);
-    card.addEventListener('pointercancel', ende);
-    // nach einem Wisch den Link nicht öffnen
-    card.addEventListener('click', (e) => { if (geswiped) { e.preventDefault(); geswiped = false; } });
+    wischen(wrap, card, { links: () => ausblenden(o, wrap), rechts: () => aufListe(o) });
   });
+}
+
+// ---------- Einkaufsliste (nur auf diesem Gerät gespeichert) ----------
+const LS_LISTE = 'aa.liste';
+const liste = () => JSON.parse(localStorage.getItem(LS_LISTE) || '[]');
+function speichereListe(l) { localStorage.setItem(LS_LISTE, JSON.stringify(l)); updateListeBadge(); }
+function updateListeBadge() {
+  const offen = liste().filter((x) => !x.erledigt).length;
+  const b = $('#listeBadge'); b.textContent = offen; b.classList.toggle('hidden', !offen);
+}
+function aufListe(o) {
+  const l = liste();
+  if (l.some((x) => x.id === o.id)) { toast('Steht schon auf der Einkaufsliste'); return; }
+  l.push({ id: o.id, produkt: o.produkt, preis: o.preis, stueckPreis: o.stueckPreis ?? null, gebinde: o.gebinde ?? null, markt: marktGruppe(o.markt), bild: o.bild || null, link: o.link || null, von: o.von || null, bis: o.bis || null, erledigt: false });
+  speichereListe(l);
+  if (lastData) renderOffers(lastData);
+  toast(`„${o.produkt}“ auf die Einkaufsliste`, 4000, { text: 'Rückgängig', fn: () => { speichereListe(liste().filter((x) => x.id !== o.id)); if (lastData) renderOffers(lastData); } });
+}
+function renderListe() {
+  const l = liste();
+  const box = $('#liste');
+  if (!l.length) { box.innerHTML = '<div class="empty">Die Einkaufsliste ist leer.<br><br>Angebote nach <b>rechts</b> wischen, um sie hier zu sammeln.</div>'; return; }
+  const tag = heute();
+  const gruppen = {};
+  for (const x of l) (gruppen[x.markt] ||= []).push(x);
+  let html = '';
+  for (const m of Object.keys(gruppen).sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }))) {
+    const items = gruppen[m].sort((a, b) => a.erledigt - b.erledigt);
+    html += `<div class="group">${esc(m)}<span class="count">${items.filter((x) => !x.erledigt).length || '✓'}</span></div>`;
+    for (const x of items) {
+      const preis = x.stueckPreis != null ? `${euro(x.preis)} (${esc(x.gebinde)}, ${euro(x.stueckPreis)}/Stück)` : euro(x.preis);
+      html += `<div class="swipe" data-id="${esc(x.id)}"><div class="bg links">🗑 Entfernen</div>
+        <div class="liste-item${x.erledigt ? ' done' : ''}">
+          <button class="check" type="button" aria-label="Abhaken">${x.erledigt ? '✓' : ''}</button>
+          ${x.bild ? `<img src="${esc(x.bild)}" alt="" draggable="false" onerror="this.outerHTML='<div class=noimg>🛒</div>'">` : '<div class="noimg">🛒</div>'}
+          <div class="txt"><div class="n">${esc(x.produkt)}</div><div class="d">${preis}${x.bis ? ` · bis ${datum(x.bis)}` : ''}</div>${x.bis && x.bis < tag ? '<div class="abgelaufen">Angebot abgelaufen</div>' : ''}</div>
+          <button class="x" type="button" aria-label="Entfernen">×</button>
+        </div></div>`;
+    }
+  }
+  const erledigt = l.filter((x) => x.erledigt).length;
+  html += `<button class="secondary" id="clearDone" type="button" ${erledigt ? '' : 'disabled'}>Abgehakte entfernen${erledigt ? ` (${erledigt})` : ''}</button>`;
+  html += `<p class="hint-swipe">Antippen zum Abhaken · nach links wischen oder × zum Entfernen</p>`;
+  box.innerHTML = html;
+  const entfernen = (id) => {
+    const alt = liste(); const eintrag = alt.find((x) => x.id === id);
+    speichereListe(alt.filter((x) => x.id !== id)); renderListe(); if (lastData) renderOffers(lastData);
+    toast(`„${eintrag.produkt}“ entfernt`, 4000, { text: 'Rückgängig', fn: () => { const l2 = liste(); l2.push(eintrag); speichereListe(l2); renderListe(); if (lastData) renderOffers(lastData); } });
+  };
+  box.querySelectorAll('.swipe').forEach((wrap) => {
+    const id = wrap.dataset.id, item = wrap.querySelector('.liste-item');
+    const umschalten = () => { const l2 = liste(); const e = l2.find((x) => x.id === id); e.erledigt = !e.erledigt; speichereListe(l2); renderListe(); };
+    item.querySelector('.check').onclick = umschalten;
+    item.querySelector('.txt').onclick = umschalten;
+    item.querySelector('.x').onclick = () => entfernen(id);
+    wischen(wrap, item, { links: () => setTimeout(() => entfernen(id), 150) });
+  });
+  $('#clearDone').onclick = () => { speichereListe(liste().filter((x) => !x.erledigt)); renderListe(); if (lastData) renderOffers(lastData); toast('Abgehakte entfernt'); };
 }
 
 function renderOffers(data) {
@@ -289,6 +379,7 @@ function renderOffers(data) {
   lastStand = data.aktualisiert || null;
   const tag = heute();
   const weg = hidden();
+  const aufDerListe = new Set(liste().map((x) => x.id));
   const list = (data.angebote || []).filter((o) => (!o.bis || o.bis >= tag) && !weg[o.id]); // Abgelaufene und weggewischte ausblenden
   const when = data.aktualisiert ? new Date(data.aktualisiert).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
   $('#status').textContent = `${list.length} Angebot${list.length === 1 ? '' : 'e'} · Stand ${when}${data.quelle ? ' · ' + data.quelle : ''}`;
@@ -309,10 +400,10 @@ function renderOffers(data) {
       html += `<div class="group">${esc(g)}<span class="count">${items.length}</span></div>`;
       for (const o of items) {
         const startet = o.von && o.von > tag;
-        html += `<div class="swipe" data-id="${esc(o.id)}"><div class="bg">🗑 Ausblenden</div><a class="offer" href="${esc(o.link)}" target="_blank" rel="noopener" draggable="false">
+        html += `<div class="swipe" data-id="${esc(o.id)}"><div class="bg rechts">🛒 Einkaufsliste</div><div class="bg links">🗑 Ausblenden</div><a class="offer" href="${esc(o.link)}" target="_blank" rel="noopener" draggable="false">
           ${o.bild ? `<img src="${esc(o.bild)}" alt="" loading="lazy" draggable="false" onerror="this.outerHTML='<div class=noimg>🛒</div>'">` : '<div class="noimg">🛒</div>'}
           <div class="body">
-            <div class="name">${esc(o.produkt)}</div>
+            <div class="name">${esc(o.produkt)}${aufDerListe.has(o.id) ? '<span class="onlist">✓ Auf der Liste</span>' : ''}</div>
             ${o.marke && !String(o.produkt).toLowerCase().includes(String(o.marke).toLowerCase()) ? `<div class="brand">${esc(o.marke)}</div>` : ''}
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
             ${`<div class="row"><span class="price">${euro(o.preis)}</span>${o.stueckPreis != null ? `<span class="per">= ${euro(o.stueckPreis)}/Stück</span>` : ''}${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}</div>`
@@ -322,7 +413,7 @@ function renderOffers(data) {
           </div></a></div>`;
       }
     }
-    html += `<p class="hint-swipe">Nicht passende Angebote nach links wischen, um sie auszublenden.</p>`;
+    html += `<p class="hint-swipe">Nach rechts wischen: auf die Einkaufsliste · nach links: ausblenden</p>`;
   }
   $('#offers').innerHTML = html;
   swipeAktivieren($('#offers'), list);
@@ -454,10 +545,10 @@ async function locate() {
 
 function show(view) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-  $('#view-offers').classList.toggle('hidden', view !== 'offers');
-  $('#view-settings').classList.toggle('hidden', view !== 'settings');
-  $('#title').textContent = view === 'offers' ? 'Angebote' : 'Einstellungen';
+  for (const v of ['offers', 'liste', 'settings']) $('#view-' + v).classList.toggle('hidden', view !== v);
+  $('#title').textContent = { offers: 'Angebote', liste: 'Einkaufsliste', settings: 'Einstellungen' }[view];
   $('#status').classList.toggle('hidden', view !== 'offers');
+  if (view === 'liste') renderListe();
   window.scrollTo(0, 0);
 }
 
@@ -468,6 +559,7 @@ $('#run').onclick = runNow;
 $('#locate').onclick = locate;
 $('#hiddenInfo').onclick = () => { localStorage.removeItem(LS_HIDDEN); updateHiddenInfo(); if (lastData) renderOffers(lastData); toast('Alle Angebote werden wieder angezeigt'); };
 updateHiddenInfo();
+updateListeBadge();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOffers(); });
 
 loadOffers();
