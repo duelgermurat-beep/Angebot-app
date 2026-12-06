@@ -36,6 +36,10 @@
     {
       "name": "Capri sun",
       "maxPreis": null
+    },
+    {
+      "name": "Wagner",
+      "maxPreis": null
     }
   ]
 }
