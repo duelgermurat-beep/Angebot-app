@@ -32,6 +32,10 @@
     {
       "name": "Fanta",
       "maxPreis": 0.8
+    },
+    {
+      "name": "Capri sun",
+      "maxPreis": null
     }
   ]
 }
