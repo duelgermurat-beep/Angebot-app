@@ -1,6 +1,6 @@
 {
   "letzteSuche": "2026-12-07",
-  "aktualisiert": "2026-12-06T23:27:35.495Z",
+  "aktualisiert": "2026-12-07T11:02:13.392Z",
   "quelle": "marktguru",
   "fehler": [],
   "angebote": [
@@ -624,6 +624,28 @@
       "suchbegriff": "Haribo"
     },
     {
+      "id": "mg-26059883",
+      "quelle": "marktguru",
+      "marke": "Kölln",
+      "produkt": "Kölln Hafer-Porridge",
+      "beschreibung": "versch. Sorten je 350 - 375-g-Packg.",
+      "preis": 2.49,
+      "grundpreis": "6,64 €/kg",
+      "markt": "Kaufland",
+      "marktSlug": "kaufland",
+      "marktId": "retailers/126654",
+      "flightId": 304723,
+      "von": "2026-12-07",
+      "bis": "2026-12-12",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/26059883/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/6798683/page/35",
+      "stueckzahl": null,
+      "stueckPreis": null,
+      "gebinde": null,
+      "prospektSeite": 36,
+      "suchbegriff": "Kölln"
+    },
+    {
       "id": "mg-26064893",
       "quelle": "marktguru",
       "marke": "Haribo",
@@ -710,6 +732,28 @@
       "gebinde": null,
       "prospektSeite": 3,
       "suchbegriff": "Wagner"
+    },
+    {
+      "id": "mg-26022168",
+      "quelle": "marktguru",
+      "marke": "Kölln",
+      "produkt": "Kölln Müsli",
+      "beschreibung": "Versch. Sorten, je 1.150 g",
+      "preis": 5.99,
+      "grundpreis": "5,21 €/kg",
+      "markt": "PENNY",
+      "marktSlug": "penny",
+      "marktId": "retailers/126765",
+      "flightId": 304432,
+      "von": "2026-12-07",
+      "bis": "2026-12-12",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/26022168/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/6801403/page/20",
+      "stueckzahl": null,
+      "stueckPreis": null,
+      "gebinde": null,
+      "prospektSeite": 21,
+      "suchbegriff": "Kölln"
     }
   ],
   "gemeldet": {
@@ -810,6 +854,10 @@
     "mg-26064908": "2026-12-19",
     "aldi sued|haribo maoam kaubonbons xxl|2.49|2026-12-19": "2026-12-19",
     "mg-26064893": "2026-12-19",
-    "aldi sued|haribo fruchtgummi xxl|2.99|2026-12-19": "2026-12-19"
+    "aldi sued|haribo fruchtgummi xxl|2.99|2026-12-19": "2026-12-19",
+    "mg-26059883": "2026-12-12",
+    "kaufland|koelln hafer porridge|2.49|2026-12-12": "2026-12-12",
+    "mg-26022168": "2026-12-12",
+    "penny|koelln muesli|5.99|2026-12-12": "2026-12-12"
   }
 }
