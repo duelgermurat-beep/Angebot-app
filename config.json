@@ -40,6 +40,10 @@
     {
       "name": "Wagner",
       "maxPreis": null
+    },
+    {
+      "name": "Kölln",
+      "maxPreis": null
     }
   ]
 }
