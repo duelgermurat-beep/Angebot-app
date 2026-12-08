@@ -84,6 +84,10 @@
   .swipe .bg.links { background: #e5383b; justify-content: flex-end; padding-right: 22px; }
   .swipe .bg.rechts { background: #1f8a4c; justify-content: flex-start; padding-left: 22px; }
   .swipe.nach-links .bg.links, .swipe.nach-rechts .bg.rechts { opacity: 1; }
+  /* aktuell gültige Angebote: grün transparent (deckend gemischt, damit der Wisch-Hintergrund nicht durchscheint) */
+  .offer.gueltig, .liste-item.gueltig { background: color-mix(in srgb, #1f8a4c 14%, var(--card)); box-shadow: inset 4px 0 0 #1f8a4c; }
+  .gueltig-tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: #1f8a4c; padding: 1px 7px; border-radius: 6px; margin-right: 6px; }
+  .bald-tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); padding: 0 6px; border-radius: 6px; margin-right: 6px; }
   .swipe .offer { margin: 0; position: relative; touch-action: pan-y; will-change: transform; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .swipe.gone { transition: height .25s ease, margin .25s ease, opacity .25s; opacity: 0; margin: 0; }
   .onlist { display: inline-block; font-size: 12px; font-weight: 600; color: var(--ok); margin-left: 6px; }
@@ -346,7 +350,7 @@ function renderListe() {
     for (const x of items) {
       const preis = x.stueckPreis != null ? `${euro(x.preis)} (${esc(x.gebinde)}, ${euro(x.stueckPreis)}/Stück)` : euro(x.preis);
       html += `<div class="swipe" data-id="${esc(x.id)}"><div class="bg links">🗑 Entfernen</div>
-        <div class="liste-item${x.erledigt ? ' done' : ''}">
+        <div class="liste-item${x.erledigt ? ' done' : ''}${!x.erledigt && (!x.von || x.von <= tag) && (!x.bis || x.bis >= tag) ? ' gueltig' : ''}">
           <button class="check" type="button" aria-label="Abhaken">${x.erledigt ? '✓' : ''}</button>
           ${x.bild ? `<img src="${esc(x.bild)}" alt="" draggable="false" onerror="this.outerHTML='<div class=noimg>🛒</div>'">` : '<div class="noimg">🛒</div>'}
           <div class="txt"><div class="n">${esc(x.produkt)}</div><div class="d">${preis}${x.bis ? ` · bis ${datum(x.bis)}` : ''}</div>${x.bis && x.bis < tag ? '<div class="abgelaufen">Angebot abgelaufen</div>' : ''}</div>
@@ -400,7 +404,7 @@ function renderOffers(data) {
       html += `<div class="group">${esc(g)}<span class="count">${items.length}</span></div>`;
       for (const o of items) {
         const startet = o.von && o.von > tag;
-        html += `<div class="swipe" data-id="${esc(o.id)}"><div class="bg rechts">🛒 Einkaufsliste</div><div class="bg links">🗑 Ausblenden</div><a class="offer" href="${esc(o.link)}" target="_blank" rel="noopener" draggable="false">
+        html += `<div class="swipe" data-id="${esc(o.id)}"><div class="bg rechts">🛒 Einkaufsliste</div><div class="bg links">🗑 Ausblenden</div><a class="offer${startet ? '' : ' gueltig'}" href="${esc(o.link)}" target="_blank" rel="noopener" draggable="false">
           ${o.bild ? `<img src="${esc(o.bild)}" alt="" loading="lazy" draggable="false" onerror="this.outerHTML='<div class=noimg>🛒</div>'">` : '<div class="noimg">🛒</div>'}
           <div class="body">
             <div class="name">${esc(o.produkt)}${aufDerListe.has(o.id) ? '<span class="onlist">✓ Auf der Liste</span>' : ''}</div>
@@ -408,7 +412,7 @@ function renderOffers(data) {
             ${o.beschreibung ? `<div class="brand">${esc(o.beschreibung.slice(0, 90))}</div>` : ''}
             ${`<div class="row"><span class="price">${euro(o.preis)}</span>${o.stueckPreis != null ? `<span class="per">= ${euro(o.stueckPreis)}/Stück</span>` : ''}${o.alterPreis ? `<span class="old">${euro(o.alterPreis)}</span>` : ''}</div>`
               + (o.gebinde || o.grundpreis ? `<div class="row">${o.gebinde ? `<span class="pack">${esc(o.gebinde)}</span>` : ''}${o.grundpreis ? `<span class="valid">${esc(o.grundpreis)}</span>` : ''}</div>` : '')}
-            <div class="row"><span class="valid">${startet ? `ab ${datum(o.von)} bis ${datum(o.bis)}` : `gültig ${datum(o.von)} – ${datum(o.bis)}`}</span></div>
+            <div class="row"><span class="valid">${startet ? `<span class="bald-tag">bald</span>ab ${datum(o.von)} bis ${datum(o.bis)}` : `<span class="gueltig-tag">✓ Jetzt gültig</span>bis ${datum(o.bis)}`}</span></div>
             <div class="row"><span class="link">Zum Prospekt${o.prospektSeite ? ` · S. ${o.prospektSeite}` : ''} ›</span></div>
           </div></a></div>`;
       }
