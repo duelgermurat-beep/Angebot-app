@@ -53,6 +53,14 @@
     {
       "name": "Barilla",
       "maxPreis": null
+    },
+    {
+      "name": "Perwoll",
+      "maxPreis": null
+    },
+    {
+      "name": "Persil",
+      "maxPreis": null
     }
   ]
 }
