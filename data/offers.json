@@ -1,6 +1,6 @@
 {
   "letzteSuche": "2026-12-08",
-  "aktualisiert": "2026-12-08T16:35:33.468Z",
+  "aktualisiert": "2026-12-08T22:15:56.562Z",
   "quelle": "marktguru",
   "fehler": [],
   "angebote": [
@@ -292,11 +292,11 @@
       "suchbegriff": "Cola"
     },
     {
-      "id": "mg-26061033",
+      "id": "mg-26064058",
       "quelle": "marktguru",
       "marke": "Pepsi",
       "produkt": "Pepsi Cola",
-      "beschreibung": "HINWEIS: MIT KAUFLAND CARD XTRA 0.69€ oder SCHWIP SCHWAP Erfrischungsgetränk versch. Sorten, z. T. koffeinhaltig (+ 0.25 Pfand) je 1,25-l-PET-Fl.",
+      "beschreibung": "HINWEIS: MIT KAUFLAND CARD XTRA 0.69€ 1.25 l zzgl. 0.25 Pfand",
       "preis": 0.79,
       "grundpreis": "0,63 €/l",
       "markt": "Kaufland",
@@ -305,12 +305,12 @@
       "flightId": 304723,
       "von": "2026-12-07",
       "bis": "2026-12-12",
-      "bild": "https://mg2de.b-cdn.net/api/v1/offers/26061033/images/default/0/large.jpg",
-      "link": "https://www.marktguru.de/leaflets/6798683/page/8",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/26064058/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/6798683/page/6",
       "stueckzahl": null,
       "stueckPreis": null,
       "gebinde": null,
-      "prospektSeite": 9,
+      "prospektSeite": 7,
       "suchbegriff": "Pepsi"
     },
     {
