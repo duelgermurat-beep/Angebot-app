@@ -44,6 +44,14 @@
     {
       "name": "Kölln",
       "maxPreis": null
+    },
+    {
+      "name": "Lavazza",
+      "maxPreis": null
+    },
+    {
+      "name": "Barilla",
+      "maxPreis": null
     }
   ]
 }
