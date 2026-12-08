@@ -1,6 +1,6 @@
 {
   "letzteSuche": "2026-12-08",
-  "aktualisiert": "2026-12-08T22:18:10.887Z",
+  "aktualisiert": "2026-12-08T22:19:09.153Z",
   "quelle": "marktguru",
   "fehler": [],
   "angebote": [
@@ -999,6 +999,28 @@
       "suchbegriff": "Kölln"
     },
     {
+      "id": "mg-26023078",
+      "quelle": "marktguru",
+      "marke": "Sagrotan",
+      "produkt": "Sagrotan Wäsche-Hygienespüler",
+      "beschreibung": "Versch. Sorten, für 40 WL, je 3 l",
+      "preis": 5.99,
+      "grundpreis": "2,00 €/l",
+      "markt": "PENNY",
+      "marktSlug": "penny",
+      "marktId": "retailers/126765",
+      "flightId": 304432,
+      "von": "2026-12-10",
+      "bis": "2026-12-12",
+      "bild": "https://mg2de.b-cdn.net/api/v1/offers/26023078/images/default/0/large.jpg",
+      "link": "https://www.marktguru.de/leaflets/6818708/page/46",
+      "stueckzahl": null,
+      "stueckPreis": null,
+      "gebinde": null,
+      "prospektSeite": 47,
+      "suchbegriff": "Sagrotan"
+    },
+    {
       "id": "mg-26044398",
       "quelle": "marktguru",
       "marke": "Lavazza",
@@ -1267,6 +1289,8 @@
     "mg-26075738": "2026-12-19",
     "lidl|persil waschmittel|15.99|2026-12-19": "2026-12-19",
     "mg-25966282": "2026-12-19",
-    "aldi sued|persil waschmittel|19.99|2026-12-19": "2026-12-19"
+    "aldi sued|persil waschmittel|19.99|2026-12-19": "2026-12-19",
+    "mg-26023078": "2026-12-12",
+    "penny|sagrotan waesche hygienespueler|5.99|2026-12-12": "2026-12-12"
   }
 }
