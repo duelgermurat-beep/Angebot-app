@@ -61,6 +61,10 @@
     {
       "name": "Persil",
       "maxPreis": null
+    },
+    {
+      "name": "Sagrotan",
+      "maxPreis": null
     }
   ]
 }
