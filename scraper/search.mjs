@@ -369,64 +369,61 @@ async function plzKoordinaten(plz) {
   return { lat: Number(j[0].lat), lng: Number(j[0].lon) };
 }
 
-// Durchläuft beliebiges JSON und sammelt Objekte, die wie ein Angebot aussehen.
-function sammleAngebote(obj, out = [], depth = 0) {
-  if (!obj || typeof obj !== 'object' || depth > 25) return out;
-  if (Array.isArray(obj)) { for (const x of obj) sammleAngebote(x, out, depth + 1); return out; }
-  const hatPreis = ['price', 'prices', 'deal', 'deals'].some((k) => k in obj);
-  const hatName = ['name', 'title', 'productName', 'products'].some((k) => k in obj);
-  const hatZeit = ['validFrom', 'validUntil', 'validityDates', 'validity', 'publishedFrom', 'endDate'].some((k) => k in obj);
-  if (hatPreis && hatName && hatZeit) out.push(obj);
-  for (const v of Object.values(obj)) sammleAngebote(v, out, depth + 1);
-  return out;
-}
-
-function kdOffer(o) {
-  const deal = Array.isArray(o.deals) ? o.deals[0] : o.deal || {};
-  const prod = Array.isArray(o.products) ? o.products[0] : o.product || {};
-  const preis = first(deal?.min, deal?.price, o.price?.amount, typeof o.price === 'number' ? o.price : undefined, o.prices?.[0]?.price);
-  const id = first(o.id, o.contentId, o.offerId);
-  return mitGebinde({
-    id: `kd-${id}`,
-    quelle: 'kaufda',
-    marke: first(o.brand?.name, prod?.brandName, prod?.brand?.name, typeof o.brand === 'string' ? o.brand : undefined, ''),
-    produkt: first(o.name, o.title, prod?.name, o.productName, ''),
-    beschreibung: first(o.description, ''),
-    preis: preis != null ? Number(preis) : null,
-    alterPreis: first(deal?.max, o.oldPrice, null),
-    grundpreis: null,
-    markt: first(o.publisher?.name, o.retailer?.name, o.publisherName, o.retailerName, ''),
-    von: toDay(first(o.validFrom, o.validity?.from, o.publishedFrom)),
-    bis: toDay(first(o.validUntil, o.validity?.to, o.endDate)),
-    bild: first(o.image?.url, o.imageUrl, o.image, prod?.image?.url, null),
-    link: first(o.url, o.deepLink, o.brochureUrl, 'https://www.kaufda.de/'),
-  }, gebinde(`${o.description || ''} ${o.name || o.title || ''}`));
-}
-
-async function kaufdaSuche(query, plz) {
+// kaufda: Suche mit Standort-Cookie (lat/lng in der URL werden ignoriert)
+let kdCookie = null;
+async function kaufdaCookie(plz, stadt) {
+  if (kdCookie) return kdCookie;
   const { lat, lng } = await plzKoordinaten(plz);
-  const urls = [
-    `https://www.kaufda.de/webapp/search?query=${encodeURIComponent(query)}&lat=${lat}&lng=${lng}`,
-    `https://www.kaufda.de/Angebote/${encodeURIComponent(query.replace(/\s+/g, '-'))}`,
-  ];
-  for (const url of urls) {
-    try {
-      const res = await http(url, { headers: { cookie: `location=${lat},${lng}` } });
-      const html = await res.text();
-      const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      dbg(`kaufda ${url}: HTTP ${res.status}, ${html.length} Zeichen, __NEXT_DATA__: ${!!m}`);
-      if (!m) continue;
-      const data = JSON.parse(m[1]);
-      dbg('kaufda pageProps-Schlüssel:', Object.keys(data?.props?.pageProps || {}).join(', '));
-      const roh = sammleAngebote(data);
-      dbg(`kaufda angebotsähnliche Objekte: ${roh.length}`);
-      if (DEBUG && roh[0]) dbg('kaufda 1. Objekt roh:', short(roh[0], 3000));
-      if (roh.length) return roh.map(kdOffer);
-    } catch (e) {
-      dbg(`kaufda ${url}: ${e.message}`);
-    }
+  const loc = { city: stadt || plz, cityDisplayName: stadt || plz, countryCode: 'DE', lat, lng, zip: plz };
+  return (kdCookie = 'location=' + encodeURIComponent(JSON.stringify(loc)));
+}
+
+async function kaufdaRoh(query, plz, stadt) {
+  const res = await http(`https://www.kaufda.de/search?query=${encodeURIComponent(query)}`, { headers: { cookie: await kaufdaCookie(plz, stadt) } });
+  const html = await res.text();
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error('kaufda: keine Seitendaten');
+  const pi = JSON.parse(m[1])?.props?.pageProps?.pageInformation || {};
+  if (pi.location?.zip && pi.location.zip !== plz) dbg(`kaufda Standort abweichend: ${pi.location.zip}`);
+  const c = pi.searchResults?.contents || {};
+  const prospekte = new Map();
+  for (const b of c.brochures || []) { const x = b.content || b; if (x?.id) prospekte.set(x.id, x); }
+  return (c.offers || []).map((o) => kdOffer(o, prospekte.get(o.parentContent?.id)));
+}
+
+function kdOffer(o, prospekt) {
+  const p = o.prices || {};
+  const marke = typeof o.brand === 'string' ? o.brand : o.brand?.name || '';
+  const seite = o.parentContent?.page?.number ?? null;
+  const bid = o.parentContent?.legacyId;
+  return mitGebinde({
+    id: `kd-${o.id}`,
+    quelle: 'kaufda',
+    marke,
+    produkt: mitMarke(marke, o.title || ''),
+    beschreibung: (o.categories || []).map((k) => k?.name || k).filter((k) => typeof k === 'string').join(' '),
+    preis: p.mainPrice != null ? Number(p.mainPrice) : null,
+    alterPreis: p.secondaryPrice ? Number(p.secondaryPrice) : null,
+    grundpreis: null,
+    markt: marktName(o.publisherName || ''),
+    von: toDay(prospekt?.validFrom),
+    bis: toDay(prospekt?.validUntil),
+    bild: o.offerImages?.url?.large || o.offerImages?.url?.normal || null,
+    link: bid ? `https://www.kaufda.de/webapp/?brochureId=${bid}&page=${seite || 1}` : 'https://www.kaufda.de/',
+    prospektSeite: seite,
+  }, gebinde(o.title));
+}
+
+// Ganze Eingabe suchen; bei mehreren Wörtern oder ohne Treffer auch die einzelnen Wörter
+async function kaufdaSuche(query, plz, stadt) {
+  const roh = await kaufdaRoh(query, plz, stadt);
+  const einzel = words(query).filter((w) => w.length >= 3 && w !== norm(query));
+  if (einzel.length > 1 || !roh.some((o) => passt(query, o))) {
+    const gesehen = new Set(roh.map((o) => o.id));
+    for (const w of einzel) for (const o of await kaufdaRoh(w, plz, stadt)) if (!gesehen.has(o.id)) { gesehen.add(o.id); roh.push(o); }
   }
-  throw new Error('kaufda: keine Angebote auslesbar');
+  if (DEBUG) for (const o of roh) dbg(`kaufda roh: [${o.markt}] ${o.produkt} | ${euro(o.preis)} | ${o.von} – ${o.bis} | S.${o.prospektSeite}`);
+  return roh;
 }
 
 // ---------- ntfy ----------
@@ -470,46 +467,6 @@ async function melde(topic, neue, pagesUrl) {
 
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
-async function kaufdaErkunden(begriff, plz) {
-  const { lat, lng } = await plzKoordinaten(plz);
-  const loc = { city: 'Dillingen a.d.Donau', cityDisplayName: 'Dillingen a.d.Donau', countryCode: 'DE', lat, lng, zip: plz };
-  const ck = 'location=' + encodeURIComponent(JSON.stringify(loc));
-  const hol = async (u) => {
-    const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: ck }, signal: AbortSignal.timeout(20000), redirect: 'manual' });
-    const h = await r.text();
-    const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    return { r, h, d: m ? JSON.parse(m[1]) : null };
-  };
-  const { r, h, d } = await hol(`https://www.kaufda.de/search?query=${encodeURIComponent(begriff)}`);
-  const pi = d?.props?.pageProps?.pageInformation || {};
-  const offers = pi.searchResults?.contents?.offers || [];
-  log(`### ${r.status} Standort=${JSON.stringify(pi.location)} treffer=${offers.length}`);
-  for (const o of offers) log(`  ${o.publisherName} | ${o.title} | ${o.prices?.mainPriceFormatted} | S.${o.parentContent?.page?.number} | pc=${JSON.stringify(o.parentContent).slice(0, 200)}`);
-  const vm = offers.find((o) => /v-markt/i.test(o.publisherName)) || offers[0];
-  if (!vm) return;
-  const bid = vm.parentContent?.legacyId, cid = vm.parentContent?.id;
-  // Wo taucht die Prospekt-ID im HTML auf (Linkformat)?
-  for (const id of [bid, cid]) { let i = -1, n = 0; while ((i = h.indexOf(String(id), i + 1)) >= 0 && n++ < 4) log(`  ctx ${id}: …${h.slice(Math.max(0, i - 150), i + 80).replace(/\s+/g, ' ')}…`); }
-  // Suche im JSON nach Gültigkeit
-  const pfade = [];
-  (function walk(x, p) { if (!x || typeof x !== 'object') return; for (const [k, v] of Object.entries(x)) { if (/valid/i.test(k)) pfade.push(`${p}.${k}=${JSON.stringify(v)?.slice(0, 40)}`); walk(v, `${p}.${k}`); } })(pi, 'pi');
-  log('valid-Pfade: ' + pfade.slice(0, 15).join('\n  '));
-  for (const u of [
-    `https://www.kaufda.de/webapp/?brochureId=${bid}&page=${vm.parentContent?.page?.number}`,
-    `https://www.kaufda.de/Prospekte/${bid}`,
-    `https://www.kaufda.de/brochure/${cid}`,
-    `https://www.kaufda.de/Lauingen/V-Markt/p-r305`,
-  ]) {
-    try {
-      const x = await hol(u);
-      const xpi = x.d?.props?.pageProps || {};
-      log(`\n--- ${x.r.status} ${u} loc=${x.r.headers.get('location')} len=${x.h.length} pageProps=${Object.keys(xpi).join(',')} pi=${Object.keys(xpi.pageInformation || {}).join(',')}`);
-      const t = x.h.indexOf(String(bid)); if (t >= 0) log('  hat bid: …' + x.h.slice(Math.max(0, t - 200), t + 300).replace(/\s+/g, ' '));
-      const br = xpi.pageInformation?.brochures; if (br) log('  brochures: ' + short(br, 1500));
-    } catch (e) { log(`--- ${u}: ${e.message}`); }
-  }
-}
-
 async function main() {
   const config = JSON.parse(await readFile(CONFIG, 'utf8'));
   let state = { letzteSuche: null, aktualisiert: null, quelle: null, fehler: [], angebote: [], gemeldet: {} };
@@ -523,7 +480,6 @@ async function main() {
 
   const plz = String(config.plz || '').trim();
   if (!/^\d{5}$/.test(plz)) throw new Error(`Ungültige PLZ in config.json: "${config.plz}"`);
-  if (ONLY_QUERY?.startsWith('kaufda:')) { await kaufdaErkunden(ONLY_QUERY.slice(7), String(config.plz)); return; }
   const produkte = ONLY_QUERY ? [{ name: ONLY_QUERY, maxPreis: null }] : (config.produkte || []).filter((p) => p?.name?.trim());
   log(`Suche für PLZ ${plz}, ${produkte.length} Produkt(e), Märkte: ${config.maerkte?.length ? config.maerkte.join(', ') : 'alle'}`);
 
@@ -549,21 +505,31 @@ async function main() {
       fehler.push(`marktguru (${p.name}): ${e.message}`);
       log(`marktguru fehlgeschlagen für "${p.name}": ${e.message} – versuche kaufda`);
     }
-    if (!roh) {
-      try { roh = await kaufdaSuche(p.name, plz); quellen.add('kaufda'); } catch (e) { fehler.push(`kaufda (${p.name}): ${e.message}`); log(`kaufda fehlgeschlagen: ${e.message}`); }
-    }
-    if (!roh) continue;
-    const gefiltert = roh.filter((o) =>
+    const filter = (liste) => liste.filter((o) =>
       passt(p.name, o) &&
       marktErlaubt(o.markt, config.maerkte) &&
       (p.maxPreis == null || p.maxPreis === '' || ((o.stueckPreis ?? o.preis) != null && (o.stueckPreis ?? o.preis) <= Number(p.maxPreis))) &&
       (!o.bis || o.bis >= tag));
-    log(`"${p.name}": ${roh.length} Rohtreffer, ${gefiltert.length} passend`);
+    const gefMg = filter(roh || []);
+    await prospektLinks(gefMg, plz);
+    // kaufda ergänzt Märkte/Angebote, die marktguru nicht hat (z. B. V-Markt)
+    let kd = [];
+    try { kd = await kaufdaSuche(p.name, plz, config.stadt); quellen.add('kaufda'); } catch (e) { fehler.push(`kaufda (${p.name}): ${e.message}`); log(`kaufda fehlgeschlagen für "${p.name}": ${e.message}`); }
+    if (!roh && !kd.length) continue;
+    const schluessel = (o) => `${norm(o.markt)}|${o.preis}`;
+    const vorhanden = new Set(gefMg.map(schluessel));
+    const gefKd = filter(kd).filter((o) => {
+      const k = schluessel(o);
+      if (vorhanden.has(k)) return false;
+      vorhanden.add(k);
+      return true;
+    });
+    const gefiltert = [...gefMg, ...gefKd];
+    log(`"${p.name}": ${(roh || []).length} + ${kd.length} Rohtreffer (marktguru + kaufda), ${gefMg.length} + ${gefKd.length} passend`);
     if (DEBUG) {
-      const verworfen = roh.filter((o) => !gefiltert.includes(o)).slice(0, 10);
+      const verworfen = [...(roh || []), ...kd].filter((o) => !gefiltert.includes(o)).slice(0, 15);
       for (const o of verworfen) dbg(`  verworfen: [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | bis ${o.bis}`);
     }
-    await prospektLinks(gefiltert, plz);
     for (const o of gefiltert) { log(`  ✓ [${o.markt}] ${o.marke} | ${o.produkt} | ${preisText(o)} | ${o.von} – ${o.bis} | ${o.link}`); treffer.push({ ...o, suchbegriff: p.name }); }
   }
 
