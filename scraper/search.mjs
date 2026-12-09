@@ -471,28 +471,21 @@ async function melde(topic, neue, pagesUrl) {
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
 async function kaufdaErkunden(begriff, plz) {
-  const q = encodeURIComponent(begriff);
-  const pi = async (u, cookie) => {
-    const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', ...(cookie ? { cookie } : {}) }, signal: AbortSignal.timeout(20000) });
-    const h = await r.text();
-    log(`\n### ${r.status} ${u} ${cookie ? '[cookie ' + cookie.slice(0, 60) + ']' : ''}`);
-    log(`set-cookie: ${(r.headers.getSetCookie?.() || []).map((c) => c.split(';')[0].slice(0, 80)).join(' | ')}`);
-    const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    return m ? JSON.parse(m[1]).props.pageProps.pageInformation : {};
-  };
-  const zeile = (o) => `${o.publisher?.name || o.publisherName || '?'} | ${o.name || o.title || o.product?.name} | ${JSON.stringify(o.deals || o.price || o.prices)?.slice(0, 120)} | ${o.validFrom?.slice(0, 10)}–${o.validUntil?.slice(0, 10)}`;
-  let p = await pi('https://www.kaufda.de/Lauingen/V-Markt/p-r305');
-  const it = p.offers?.main?.items || [];
-  log(`V-Markt Lauingen: ${it.length} Angebote`); if (it[0]) log('ERSTES: ' + short(it[0], 3500));
-  for (const o of it) log('  ' + zeile(o));
-  log('location-artige Felder: ' + JSON.stringify(p.location || p.city || p.userLocation || p.geo || null)?.slice(0, 600));
-  p = await pi(`https://www.kaufda.de/search?query=${q}`);
-  log('Suche Standort-Felder: ' + JSON.stringify({ loc: p.location, city: p.city, geo: p.searchResults?.metadata?.location })?.slice(0, 600));
-  log('searchResults.metadata Schlüssel: ' + Object.keys(p.searchResults?.metadata || {}).join(', '));
-  for (const o of (p.offers?.main?.items || []).slice(0, 8)) log('  ' + zeile(o));
-  for (const ck of [`location=${encodeURIComponent(JSON.stringify({ lat: 48.5749, lng: 10.5313, city: 'Dillingen', zip: '89407' }))}`, 'lat=48.5749; lng=10.5313', 'kd_lat=48.5749; kd_lng=10.5313', 'userLocation=48.5749,10.5313', 'zip=89407']) {
-    p = await pi(`https://www.kaufda.de/search?query=${q}`, ck);
-    log('  Märkte: ' + [...new Set((p.offers?.main?.items || []).map((o) => o.publisher?.name))].join(', '));
+  const loc = { city: 'Lauingen (Donau)', cityDisplayName: 'Lauingen', countryCode: 'DE', lat: 48.5705, lng: 10.4279, zip: '89415' };
+  const ck = 'location=' + encodeURIComponent(JSON.stringify(loc));
+  const zeile = (o) => `${o.publisherName} | ${o.title} | ${o.prices?.mainPriceFormatted || JSON.stringify(o.deals || o.price)?.slice(0, 80)} (statt ${o.prices?.secondaryPriceFormatted || '-'}) | ${o.validFrom?.slice(0, 10)}–${o.validUntil?.slice(0, 10)} | S.${o.parentContent?.page?.number} | ${o.parentContent?.legacyId}`;
+  for (const q of [begriff, 'Coca Cola', 'Red Bull', 'Toffifee']) {
+    for (const u of [`https://www.kaufda.de/search?query=${encodeURIComponent(q)}`, `https://www.kaufda.de/search?query=${encodeURIComponent(q)}&publisherIds=DE-90120911`]) {
+      const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: ck }, signal: AbortSignal.timeout(20000) });
+      const h = await r.text();
+      const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      const pi = m ? JSON.parse(m[1]).props.pageProps.pageInformation : {};
+      const a1 = pi.offers?.main?.items || [], a2 = pi.searchResults?.contents?.offers || [];
+      log(`\n### ${r.status} ${u} | Standort=${pi.location?.city} | offers.main=${a1.length} searchResults=${a2.length} | contentCount=${JSON.stringify(pi.searchResults?.metadata?.contentCount)}`);
+      log('filters: ' + short(pi.searchResults?.metadata?.filters, 700));
+      for (const o of [...a1, ...a2].slice(0, 14)) log('  ' + zeile(o));
+      if (a2[0]) log('searchResults[0] Schlüssel: ' + Object.keys(a2[0]).join(','));
+    }
   }
 }
 
