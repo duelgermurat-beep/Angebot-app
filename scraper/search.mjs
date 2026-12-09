@@ -214,7 +214,9 @@ export function marktName(m) {
   const n = norm(m).replace(/ /g, '');
   if (/^(edeka|ecenter|eaktiv|eneukauf|ediska|nahundgut)/.test(n)) return 'EDEKA';
   if (/^netto/.test(n) && !/^nettocity/.test(n)) return 'Netto';
-  return m;
+  // marktguru und kaufda schreiben Namen unterschiedlich (PENNY/Penny, ALDI SÜD/Aldi Süd)
+  const KANON = { penny: 'Penny', rewe: 'REWE', rewecenter: 'REWE', aldisued: 'ALDI SÜD', aldinord: 'ALDI Nord', lidl: 'Lidl', kaufland: 'Kaufland', vmarkt: 'V-Markt', norma: 'Norma', globus: 'Globus', marktkauf: 'Marktkauf', trinkgut: 'Trinkgut', rossmann: 'Rossmann', dm: 'dm', metro: 'METRO' };
+  return KANON[n] || m;
 }
 
 function mitMarke(marke, name) {

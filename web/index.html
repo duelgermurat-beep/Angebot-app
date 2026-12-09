@@ -250,7 +250,8 @@ function marktGruppe(markt) {
   const n = m.toLowerCase().replace(/[^a-z0-9äöü]/g, '');
   if (/^(edeka|ecenter|eaktiv|eneukauf|ediska|nahundgut)/.test(n)) return 'EDEKA';
   if (/^netto/.test(n) && !/^nettocity/.test(n)) return 'Netto';
-  return m;
+  const kanon = { penny: 'Penny', rewe: 'REWE', rewecenter: 'REWE', aldisüd: 'ALDI SÜD', aldisued: 'ALDI SÜD', aldinord: 'ALDI Nord', lidl: 'Lidl', kaufland: 'Kaufland', vmarkt: 'V-Markt', norma: 'Norma', globus: 'Globus', marktkauf: 'Marktkauf', trinkgut: 'Trinkgut', rossmann: 'Rossmann', dm: 'dm', metro: 'METRO' };
+  return kanon[n] || m;
 }
 
 // ---------- Ausblenden per Wischen (nur auf diesem Gerät gespeichert) ----------
