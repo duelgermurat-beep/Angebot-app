@@ -471,33 +471,24 @@ async function melde(topic, neue, pagesUrl) {
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
 async function kaufdaErkunden(begriff, plz) {
-  const { lat, lng } = await plzKoordinaten(plz);
-  const r = await fetch('https://www.kaufda.de/Geschaefte/V-Markt', { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: `kd_location=${lat},${lng}` }, signal: AbortSignal.timeout(20000) });
-  const h = await r.text();
-  const d = JSON.parse(h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]);
-  const pi = d.props.pageProps.pageInformation;
-  // Struktur: alle Pfade bis Tiefe 4 mit Typ/Länge
-  const pfade = [];
-  (function walk(o, pfad, t) {
-    if (t > 4 || o === null || typeof o !== 'object') return;
-    for (const [k, v] of Object.entries(o)) {
-      const q = `${pfad}.${k}`;
-      pfade.push(`${q}: ${Array.isArray(v) ? `Array(${v.length})` : typeof v}${typeof v === 'string' || typeof v === 'number' ? ' = ' + String(v).slice(0, 60) : ''}`);
-      if (Array.isArray(v)) walk(v[0], q + '[0]', t + 1); else walk(v, q, t + 1);
-    }
-  })(pi, 'pi', 0);
-  log(pfade.slice(0, 220).join('\n'));
-  // erstes Objekt mit "offer"/"brochure" im Schlüssel vollständig
-  const treffer = [];
-  (function find(o, pfad) {
-    if (!o || typeof o !== 'object' || treffer.length > 3) return;
-    for (const [k, v] of Object.entries(o)) {
-      if (/^(offers?|brochures?|products?)$/i.test(k) && Array.isArray(v) && v.length) treffer.push([pfad + '.' + k, v.length, v[0]]);
-      find(v, pfad + '.' + k);
-    }
-  })(pi, 'pi');
-  for (const [pf, n, x] of treffer) log(`\n=== ${pf} (${n}) erstes Element:\n${short(x, 3000)}`);
-  log(`\nBegriff "${begriff}" im HTML: ${h.toLowerCase().split(begriff.toLowerCase()).length - 1}x`);
+  const staedte = ['Dillingen-an-der-Donau', 'Dillingen-a.d.Donau', 'Dillingen', 'Lauingen-Donau', 'Lauingen', 'Hoechstaedt-an-der-Donau', 'Wertingen', 'Guenzburg', 'Augsburg', 'Kaufbeuren'];
+  for (const st of staedte) {
+    const u = `https://www.kaufda.de/${st}/V-Markt/p-r305`;
+    try {
+      const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE' }, signal: AbortSignal.timeout(20000) });
+      const h = await r.text();
+      const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (!m) { log(`${r.status} ${u} (kein NEXT_DATA)`); continue; }
+      const pi = JSON.parse(m[1]).props.pageProps.pageInformation || {};
+      const br = pi.brochures || {};
+      const pub = (br.publisher || []).map((b) => `${b.id} "${b.title}" ${b.validFrom?.slice(0, 10)}–${b.validUntil?.slice(0, 10)} S.${b.pageCount} content=${b.contentId}`);
+      log(`${r.status} ${r.url} | Stadt=${pi.city?.name || pi.location?.name || '?'} | V-Markt-Prospekte: ${pub.length} ${JSON.stringify(pub)} | Freshness: ${String(pi.template?.content?.ContentFreshnessBox || '').slice(0, 120)}`);
+      // Angebote auf der Seite
+      const offers = [];
+      (function f(o, d) { if (!o || typeof o !== 'object' || d > 12) return; for (const [k, v] of Object.entries(o)) { if (/offers?$/i.test(k) && Array.isArray(v) && v.length && typeof v[0] === 'object') offers.push([k, v]); f(v, d + 1); } })(pi, 0);
+      for (const [k, v] of offers.slice(0, 2)) log(`  Angebote unter "${k}": ${v.length}, erstes: ${short(v[0], 1800)}`);
+    } catch (e) { log(`FEHLER ${u}: ${e.message}`); }
+  }
 }
 
 async function main() {
