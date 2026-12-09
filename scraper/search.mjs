@@ -320,10 +320,10 @@ async function prospekteFuerPlz(plz) {
       const r = await http(`${MG_API}/leafletflights?as=web&zipCode=${plz}&limit=100&offset=${offset}`, { headers: { 'x-apikey': apiKey, 'x-clientkey': clientKey, accept: 'application/json' } });
       if (!r.ok) break;
       const j = await r.json();
-      for (const f of j.results || []) liste.push({ flightId: f.id, markt: f.advertiser?.id, id: String(f.mainLeafletId), von: toDay(f.validFrom), bis: toDay(f.validTo) });
+      for (const f of j.results || []) liste.push({ name: f.advertiser?.name, flightId: f.id, markt: f.advertiser?.id, id: String(f.mainLeafletId), von: toDay(f.validFrom), bis: toDay(f.validTo) });
       if (!j.results?.length || offset + 100 >= (j.totalResults || 0)) break;
     }
-    dbg(`Prospekte für PLZ ${plz}: ${liste.length}`);
+    dbg(`Prospekte für PLZ ${plz}: ${liste.length} – Märkte: ${[...new Set(liste.map((f) => f.name))].sort().join(', ')}`);
   } catch (e) { dbg(`Prospekte für PLZ: ${e.message}`); }
   flightCache.set(plz, liste);
   return liste;
