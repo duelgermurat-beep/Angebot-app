@@ -475,15 +475,14 @@ async function kaufdaErkunden(begriff, plz) {
   const ck = 'location=' + encodeURIComponent(JSON.stringify(loc));
   const zeile = (o) => `${o.publisherName} | ${o.title} | ${o.prices?.mainPriceFormatted || JSON.stringify(o.deals || o.price)?.slice(0, 80)} (statt ${o.prices?.secondaryPriceFormatted || '-'}) | ${o.validFrom?.slice(0, 10)}–${o.validUntil?.slice(0, 10)} | S.${o.parentContent?.page?.number} | ${o.parentContent?.legacyId}`;
   for (const q of [begriff, 'Coca Cola', 'Red Bull', 'Toffifee']) {
-    for (const u of [`https://www.kaufda.de/search?query=${encodeURIComponent(q)}`, `https://www.kaufda.de/search?query=${encodeURIComponent(q)}&publisherIds=DE-90120911`]) {
+    for (const u of [`https://www.kaufda.de/search?query=${encodeURIComponent(q)}`]) {
       const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: ck }, signal: AbortSignal.timeout(20000) });
       const h = await r.text();
       const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
       const pi = m ? JSON.parse(m[1]).props.pageProps.pageInformation : {};
       const a1 = pi.offers?.main?.items || [], a2 = pi.searchResults?.contents?.offers || [];
       log(`\n### ${r.status} ${u} | Standort=${pi.location?.city} | offers.main=${a1.length} searchResults=${a2.length} | contentCount=${JSON.stringify(pi.searchResults?.metadata?.contentCount)}`);
-      log('filters: ' + short(pi.searchResults?.metadata?.filters, 700));
-      for (const o of [...a1, ...a2].slice(0, 14)) log('  ' + zeile(o));
+      for (const o of a2.slice(0, 25)) log('  ' + zeile(o) + ' | brand=' + JSON.stringify(o.brand)?.slice(0, 60));
       if (a2[0]) log('searchResults[0] Schlüssel: ' + Object.keys(a2[0]).join(','));
     }
   }
