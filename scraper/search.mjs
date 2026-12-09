@@ -516,7 +516,7 @@ async function main() {
     let kd = [];
     try { kd = await kaufdaSuche(p.name, plz, config.stadt); quellen.add('kaufda'); } catch (e) { fehler.push(`kaufda (${p.name}): ${e.message}`); log(`kaufda fehlgeschlagen für "${p.name}": ${e.message}`); }
     if (!roh && !kd.length) continue;
-    const schluessel = (o) => `${norm(o.markt)}|${o.preis}`;
+    const schluessel = (o) => `${norm(o.markt).replace(/ /g, "")}|${Math.round((o.preis ?? -1) * 100)}`;
     const vorhanden = new Set(gefMg.map(schluessel));
     const gefKd = filter(kd).filter((o) => {
       const k = schluessel(o);
