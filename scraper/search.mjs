@@ -469,6 +469,40 @@ async function melde(topic, neue, pagesUrl) {
 }
 
 // ---------- Hauptablauf ----------
+// Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
+async function kaufdaErkunden(begriff, plz) {
+  const { lat, lng } = await plzKoordinaten(plz);
+  log(`Koordinaten ${plz}: ${lat}, ${lng}`);
+  const urls = [
+    'https://www.kaufda.de/',
+    'https://www.kaufda.de/Geschaefte/V-Markt',
+    'https://www.kaufda.de/Filialen/V-Markt',
+    `https://www.kaufda.de/Angebote/${encodeURIComponent(begriff)}`,
+    `https://www.kaufda.de/webapp/search?query=${encodeURIComponent(begriff)}`,
+    'https://www.kaufda.de/Prospekte/V-Markt',
+  ];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE' }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+      const h = await r.text();
+      const nd = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      const title = (h.match(/<title[^>]*>([^<]*)/) || [])[1];
+      log(`\n### ${r.status} ${r.url} | ${h.length} Z. | title=${title} | NEXT_DATA=${!!nd}`);
+      const apis = [...new Set([...h.matchAll(/https?:\/\/[a-z0-9.-]*(?:api|bonial|content|offer|brochure)[a-z0-9.-]*\.[a-z]+[^"'\s<>\\]{0,80}/gi)].map((m) => m[0]))].slice(0, 15);
+      log(`API-artige URLs: ${JSON.stringify(apis)}`);
+      const links = [...new Set([...h.matchAll(/href="(\/[^"]{3,100})"/g)].map((m) => m[1]))].filter((l) => /v-markt|angebot|prospekt|geschaeft|filial|brochure/i.test(l)).slice(0, 25);
+      log(`Links: ${JSON.stringify(links)}`);
+      const i = h.search(/v-markt|vmarkt|V-Markt/i);
+      if (i >= 0) log(`V-Markt-Kontext: ${h.slice(Math.max(0, i - 300), i + 500).replace(/\s+/g, ' ')}`);
+      if (nd) {
+        const d = JSON.parse(nd[1]);
+        log(`page=${d.page} | pageProps-Schlüssel: ${Object.keys(d.props?.pageProps || {}).join(', ')}`);
+        log(`pageProps (Anfang): ${short(d.props?.pageProps, 2500)}`);
+      }
+    } catch (e) { log(`### FEHLER ${u}: ${e.message}`); }
+  }
+}
+
 async function main() {
   const config = JSON.parse(await readFile(CONFIG, 'utf8'));
   let state = { letzteSuche: null, aktualisiert: null, quelle: null, fehler: [], angebote: [], gemeldet: {} };
@@ -482,6 +516,7 @@ async function main() {
 
   const plz = String(config.plz || '').trim();
   if (!/^\d{5}$/.test(plz)) throw new Error(`Ungültige PLZ in config.json: "${config.plz}"`);
+  if (ONLY_QUERY?.startsWith('kaufda:')) { await kaufdaErkunden(ONLY_QUERY.slice(7), String(config.plz)); return; }
   const produkte = ONLY_QUERY ? [{ name: ONLY_QUERY, maxPreis: null }] : (config.produkte || []).filter((p) => p?.name?.trim());
   log(`Suche für PLZ ${plz}, ${produkte.length} Produkt(e), Märkte: ${config.maerkte?.length ? config.maerkte.join(', ') : 'alle'}`);
 
