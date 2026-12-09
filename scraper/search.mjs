@@ -411,7 +411,32 @@ function kdOffer(o, prospekt) {
     bild: o.offerImages?.url?.large || o.offerImages?.url?.normal || null,
     link: bid ? `https://www.kaufda.de/webapp/?brochureId=${bid}&page=${seite || 1}` : 'https://www.kaufda.de/',
     prospektSeite: seite,
+    prospektId: bid || null,
   }, gebinde(o.title));
+}
+
+// Gültigkeit eines Prospekts nachschlagen, wenn die Suche sie nicht mitliefert
+const kdGueltig = new Map();
+async function kaufdaProspektDaten(bid, plz, stadt) {
+  if (kdGueltig.has(bid)) return kdGueltig.get(bid);
+  let r = null;
+  for (const u of [`https://www.kaufda.de/shelf?brochureId=${bid}&page=1`]) {
+    try {
+      const html = await (await http(u, { headers: { cookie: await kaufdaCookie(plz, stadt) } })).text();
+      for (const key of [`"legacyId":${bid}`, `"id":${bid}`, `"brochureId":${bid}`]) {
+        let i = -1;
+        while (!r && (i = html.indexOf(key, i + 1)) >= 0) {
+          const fenster = html.slice(Math.max(0, i - 1500), i + 1500);
+          const von = fenster.match(/"validFrom":"([^"]+)"/), bis = fenster.match(/"validUntil":"([^"]+)"/);
+          if (bis) r = { von: toDay(von?.[1]), bis: toDay(bis[1]) };
+        }
+        if (r) break;
+      }
+      dbg(`kaufda Prospekt ${bid}: ${html.length} Zeichen → ${JSON.stringify(r)}`);
+    } catch (e) { dbg(`kaufda Prospekt ${bid}: ${e.message}`); }
+  }
+  kdGueltig.set(bid, r);
+  return r;
 }
 
 // Ganze Eingabe suchen; bei mehreren Wörtern oder ohne Treffer auch die einzelnen Wörter
@@ -421,6 +446,12 @@ async function kaufdaSuche(query, plz, stadt) {
   if (einzel.length > 1 || !roh.some((o) => passt(query, o))) {
     const gesehen = new Set(roh.map((o) => o.id));
     for (const w of einzel) for (const o of await kaufdaRoh(w, plz, stadt)) if (!gesehen.has(o.id)) { gesehen.add(o.id); roh.push(o); }
+  }
+  for (const o of roh) {
+    if (o.bis || !o.prospektId) continue;
+    const g = await kaufdaProspektDaten(o.prospektId, plz, stadt);
+    // ohne Angabe höchstens eine Woche behalten, damit nichts ewig hängen bleibt
+    if (g) { o.von = g.von; o.bis = g.bis; } else o.bis = toDay(Date.now() + 6 * 864e5);
   }
   if (DEBUG) for (const o of roh) dbg(`kaufda roh: [${o.markt}] ${o.produkt} | ${euro(o.preis)} | ${o.von} – ${o.bis} | S.${o.prospektSeite}`);
   return roh;
