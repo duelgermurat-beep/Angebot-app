@@ -471,24 +471,43 @@ async function melde(topic, neue, pagesUrl) {
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
 async function kaufdaErkunden(begriff, plz) {
-  const staedte = ['Dillingen-an-der-Donau', 'Dillingen-a.d.Donau', 'Dillingen', 'Lauingen-Donau', 'Lauingen', 'Hoechstaedt-an-der-Donau', 'Wertingen', 'Guenzburg', 'Augsburg', 'Kaufbeuren'];
-  for (const st of staedte) {
-    const u = `https://www.kaufda.de/${st}/V-Markt/p-r305`;
+  const lat = 48.5748641, lng = 10.5312742;
+  const q = encodeURIComponent(begriff);
+  const urls = [
+    `https://www.kaufda.de/search?query=${q}`,
+    `https://www.kaufda.de/search?query=${q}&lat=${lat}&lng=${lng}`,
+    `https://www.kaufda.de/Lauingen/search?query=${q}`,
+    'https://www.kaufda.de/V-Markt/Sortiment/Bier',
+    'https://www.kaufda.de/Lauingen/V-Markt/Sortiment/Bier',
+    'https://www.kaufda.de/Lauingen/V-Markt/p-r305',
+  ];
+  const hosts = new Set();
+  for (const u of urls) {
     try {
       const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE' }, signal: AbortSignal.timeout(20000) });
       const h = await r.text();
+      for (const m of h.matchAll(/https?:\/\/([a-z0-9-]+\.)+(kaufda\.de|bonial\.[a-z]+)/gi)) hosts.add(m[0]);
       const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      if (!m) { log(`${r.status} ${u} (kein NEXT_DATA)`); continue; }
-      const pi = JSON.parse(m[1]).props.pageProps.pageInformation || {};
-      const br = pi.brochures || {};
-      const pub = (br.publisher || []).map((b) => `${b.id} "${b.title}" ${b.validFrom?.slice(0, 10)}–${b.validUntil?.slice(0, 10)} S.${b.pageCount} content=${b.contentId}`);
-      log(`${r.status} ${r.url} | Stadt=${pi.city?.name || pi.location?.name || '?'} | V-Markt-Prospekte: ${pub.length} ${JSON.stringify(pub)} | Freshness: ${String(pi.template?.content?.ContentFreshnessBox || '').slice(0, 120)}`);
-      // Angebote auf der Seite
-      const offers = [];
-      (function f(o, d) { if (!o || typeof o !== 'object' || d > 12) return; for (const [k, v] of Object.entries(o)) { if (/offers?$/i.test(k) && Array.isArray(v) && v.length && typeof v[0] === 'object') offers.push([k, v]); f(v, d + 1); } })(pi, 0);
-      for (const [k, v] of offers.slice(0, 2)) log(`  Angebote unter "${k}": ${v.length}, erstes: ${short(v[0], 1800)}`);
-    } catch (e) { log(`FEHLER ${u}: ${e.message}`); }
+      log(`\n### ${r.status} ${r.url} | ${h.length} Z. | "${begriff}" im HTML: ${h.toLowerCase().split(begriff.toLowerCase()).length - 1}x`);
+      if (!m) continue;
+      const d = JSON.parse(m[1]); const pi = d.props?.pageProps?.pageInformation || d.props?.pageProps || {};
+      if (pi.brochures) log(`  brochures: ${Object.entries(pi.brochures).map(([k, v]) => `${k}=${Array.isArray(v) ? v.length : typeof v}`).join(', ')}`);
+      const arr = [];
+      (function f(o, pfad, d) { if (!o || typeof o !== 'object' || d > 14) return; for (const [k, v] of Object.entries(o)) { if (Array.isArray(v) && v.length && typeof v[0] === 'object' && v[0] && JSON.stringify(v[0]).match(/"price|"deal|"prices/i)) arr.push([pfad + '.' + k, v]); f(v, pfad + '.' + k, d + 1); } })(pi, 'pi', 0);
+      for (const [k, v] of arr.slice(0, 3)) log(`  Preis-Array ${k} (${v.length}): ${short(v[0], 1500)}`);
+      // Chunks nach API-Hosts durchsuchen (nur einmal)
+      if (u.includes('p-r305')) {
+        const chunks = [...new Set([...h.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map((x) => x[1]))].slice(0, 40);
+        for (const c of chunks) {
+          try { const js = await (await fetch('https://www.kaufda.de' + c, { signal: AbortSignal.timeout(15000) })).text();
+            for (const mm of js.matchAll(/["'`](https?:\/\/[a-z0-9.-]+(?:\.kaufda\.de|\.bonial\.[a-z]+|bonial[a-z.-]*)[^"'`\s]{0,80})["'`]/gi)) hosts.add(mm[1]);
+            for (const mm of js.matchAll(/["'`](\/api\/[^"'`\s]{2,80})["'`]/g)) hosts.add('PFAD ' + mm[1]);
+          } catch {}
+        }
+      }
+    } catch (e) { log(`### FEHLER ${u}: ${e.message}`); }
   }
+  log(`\nHosts/Pfade: ${JSON.stringify([...hosts].slice(0, 80), null, 0)}`);
 }
 
 async function main() {
