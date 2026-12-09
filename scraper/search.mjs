@@ -471,43 +471,29 @@ async function melde(topic, neue, pagesUrl) {
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
 async function kaufdaErkunden(begriff, plz) {
-  const lat = 48.5748641, lng = 10.5312742;
   const q = encodeURIComponent(begriff);
-  const urls = [
-    `https://www.kaufda.de/search?query=${q}`,
-    `https://www.kaufda.de/search?query=${q}&lat=${lat}&lng=${lng}`,
-    `https://www.kaufda.de/Lauingen/search?query=${q}`,
-    'https://www.kaufda.de/V-Markt/Sortiment/Bier',
-    'https://www.kaufda.de/Lauingen/V-Markt/Sortiment/Bier',
-    'https://www.kaufda.de/Lauingen/V-Markt/p-r305',
-  ];
-  const hosts = new Set();
-  for (const u of urls) {
-    try {
-      const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE' }, signal: AbortSignal.timeout(20000) });
-      const h = await r.text();
-      for (const m of h.matchAll(/https?:\/\/([a-z0-9-]+\.)+(kaufda\.de|bonial\.[a-z]+)/gi)) hosts.add(m[0]);
-      const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      log(`\n### ${r.status} ${r.url} | ${h.length} Z. | "${begriff}" im HTML: ${h.toLowerCase().split(begriff.toLowerCase()).length - 1}x`);
-      if (!m) continue;
-      const d = JSON.parse(m[1]); const pi = d.props?.pageProps?.pageInformation || d.props?.pageProps || {};
-      if (pi.brochures) log(`  brochures: ${Object.entries(pi.brochures).map(([k, v]) => `${k}=${Array.isArray(v) ? v.length : typeof v}`).join(', ')}`);
-      const arr = [];
-      (function f(o, pfad, d) { if (!o || typeof o !== 'object' || d > 14) return; for (const [k, v] of Object.entries(o)) { if (Array.isArray(v) && v.length && typeof v[0] === 'object' && v[0] && JSON.stringify(v[0]).match(/"price|"deal|"prices/i)) arr.push([pfad + '.' + k, v]); f(v, pfad + '.' + k, d + 1); } })(pi, 'pi', 0);
-      for (const [k, v] of arr.slice(0, 3)) log(`  Preis-Array ${k} (${v.length}): ${short(v[0], 1500)}`);
-      // Chunks nach API-Hosts durchsuchen (nur einmal)
-      if (u.includes('p-r305')) {
-        const chunks = [...new Set([...h.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map((x) => x[1]))].slice(0, 40);
-        for (const c of chunks) {
-          try { const js = await (await fetch('https://www.kaufda.de' + c, { signal: AbortSignal.timeout(15000) })).text();
-            for (const mm of js.matchAll(/["'`](https?:\/\/[a-z0-9.-]+(?:\.kaufda\.de|\.bonial\.[a-z]+|bonial[a-z.-]*)[^"'`\s]{0,80})["'`]/gi)) hosts.add(mm[1]);
-            for (const mm of js.matchAll(/["'`](\/api\/[^"'`\s]{2,80})["'`]/g)) hosts.add('PFAD ' + mm[1]);
-          } catch {}
-        }
-      }
-    } catch (e) { log(`### FEHLER ${u}: ${e.message}`); }
+  const pi = async (u, cookie) => {
+    const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', ...(cookie ? { cookie } : {}) }, signal: AbortSignal.timeout(20000) });
+    const h = await r.text();
+    log(`\n### ${r.status} ${u} ${cookie ? '[cookie ' + cookie.slice(0, 60) + ']' : ''}`);
+    log(`set-cookie: ${(r.headers.getSetCookie?.() || []).map((c) => c.split(';')[0].slice(0, 80)).join(' | ')}`);
+    const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    return m ? JSON.parse(m[1]).props.pageProps.pageInformation : {};
+  };
+  const zeile = (o) => `${o.publisher?.name || o.publisherName || '?'} | ${o.name || o.title || o.product?.name} | ${JSON.stringify(o.deals || o.price || o.prices)?.slice(0, 120)} | ${o.validFrom?.slice(0, 10)}–${o.validUntil?.slice(0, 10)}`;
+  let p = await pi('https://www.kaufda.de/Lauingen/V-Markt/p-r305');
+  const it = p.offers?.main?.items || [];
+  log(`V-Markt Lauingen: ${it.length} Angebote`); if (it[0]) log('ERSTES: ' + short(it[0], 3500));
+  for (const o of it) log('  ' + zeile(o));
+  log('location-artige Felder: ' + JSON.stringify(p.location || p.city || p.userLocation || p.geo || null)?.slice(0, 600));
+  p = await pi(`https://www.kaufda.de/search?query=${q}`);
+  log('Suche Standort-Felder: ' + JSON.stringify({ loc: p.location, city: p.city, geo: p.searchResults?.metadata?.location })?.slice(0, 600));
+  log('searchResults.metadata Schlüssel: ' + Object.keys(p.searchResults?.metadata || {}).join(', '));
+  for (const o of (p.offers?.main?.items || []).slice(0, 8)) log('  ' + zeile(o));
+  for (const ck of [`location=${encodeURIComponent(JSON.stringify({ lat: 48.5749, lng: 10.5313, city: 'Dillingen', zip: '89407' }))}`, 'lat=48.5749; lng=10.5313', 'kd_lat=48.5749; kd_lng=10.5313', 'userLocation=48.5749,10.5313', 'zip=89407']) {
+    p = await pi(`https://www.kaufda.de/search?query=${q}`, ck);
+    log('  Märkte: ' + [...new Set((p.offers?.main?.items || []).map((o) => o.publisher?.name))].join(', '));
   }
-  log(`\nHosts/Pfade: ${JSON.stringify([...hosts].slice(0, 80), null, 0)}`);
 }
 
 async function main() {
