@@ -471,20 +471,42 @@ async function melde(topic, neue, pagesUrl) {
 // ---------- Hauptablauf ----------
 // Debug: kaufda.de erkunden (Aufruf mit --q "kaufda:<Begriff>")
 async function kaufdaErkunden(begriff, plz) {
-  const loc = { city: 'Lauingen (Donau)', cityDisplayName: 'Lauingen', countryCode: 'DE', lat: 48.5705, lng: 10.4279, zip: '89415' };
+  const { lat, lng } = await plzKoordinaten(plz);
+  const loc = { city: 'Dillingen a.d.Donau', cityDisplayName: 'Dillingen a.d.Donau', countryCode: 'DE', lat, lng, zip: plz };
   const ck = 'location=' + encodeURIComponent(JSON.stringify(loc));
-  const zeile = (o) => `${o.publisherName} | ${o.title} | ${o.prices?.mainPriceFormatted || JSON.stringify(o.deals || o.price)?.slice(0, 80)} (statt ${o.prices?.secondaryPriceFormatted || '-'}) | ${o.validFrom?.slice(0, 10)}–${o.validUntil?.slice(0, 10)} | S.${o.parentContent?.page?.number} | ${o.parentContent?.legacyId}`;
-  for (const q of [begriff, 'Coca Cola', 'Red Bull', 'Toffifee']) {
-    for (const u of [`https://www.kaufda.de/search?query=${encodeURIComponent(q)}`]) {
-      const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: ck }, signal: AbortSignal.timeout(20000) });
-      const h = await r.text();
-      const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-      const pi = m ? JSON.parse(m[1]).props.pageProps.pageInformation : {};
-      const a1 = pi.offers?.main?.items || [], a2 = pi.searchResults?.contents?.offers || [];
-      log(`\n### ${r.status} ${u} | Standort=${pi.location?.city} | offers.main=${a1.length} searchResults=${a2.length} | contentCount=${JSON.stringify(pi.searchResults?.metadata?.contentCount)}`);
-      for (const o of a2.slice(0, 25)) log('  ' + zeile(o) + ' | brand=' + JSON.stringify(o.brand)?.slice(0, 60));
-      if (a2[0]) log('searchResults[0] Schlüssel: ' + Object.keys(a2[0]).join(','));
-    }
+  const hol = async (u) => {
+    const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'de-DE', cookie: ck }, signal: AbortSignal.timeout(20000), redirect: 'manual' });
+    const h = await r.text();
+    const m = h.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    return { r, h, d: m ? JSON.parse(m[1]) : null };
+  };
+  const { r, h, d } = await hol(`https://www.kaufda.de/search?query=${encodeURIComponent(begriff)}`);
+  const pi = d?.props?.pageProps?.pageInformation || {};
+  const offers = pi.searchResults?.contents?.offers || [];
+  log(`### ${r.status} Standort=${JSON.stringify(pi.location)} treffer=${offers.length}`);
+  for (const o of offers) log(`  ${o.publisherName} | ${o.title} | ${o.prices?.mainPriceFormatted} | S.${o.parentContent?.page?.number} | pc=${JSON.stringify(o.parentContent).slice(0, 200)}`);
+  const vm = offers.find((o) => /v-markt/i.test(o.publisherName)) || offers[0];
+  if (!vm) return;
+  const bid = vm.parentContent?.legacyId, cid = vm.parentContent?.id;
+  // Wo taucht die Prospekt-ID im HTML auf (Linkformat)?
+  for (const id of [bid, cid]) { let i = -1, n = 0; while ((i = h.indexOf(String(id), i + 1)) >= 0 && n++ < 4) log(`  ctx ${id}: …${h.slice(Math.max(0, i - 150), i + 80).replace(/\s+/g, ' ')}…`); }
+  // Suche im JSON nach Gültigkeit
+  const pfade = [];
+  (function walk(x, p) { if (!x || typeof x !== 'object') return; for (const [k, v] of Object.entries(x)) { if (/valid/i.test(k)) pfade.push(`${p}.${k}=${JSON.stringify(v)?.slice(0, 40)}`); walk(v, `${p}.${k}`); } })(pi, 'pi');
+  log('valid-Pfade: ' + pfade.slice(0, 15).join('\n  '));
+  for (const u of [
+    `https://www.kaufda.de/webapp/?brochureId=${bid}&page=${vm.parentContent?.page?.number}`,
+    `https://www.kaufda.de/Prospekte/${bid}`,
+    `https://www.kaufda.de/brochure/${cid}`,
+    `https://www.kaufda.de/Lauingen/V-Markt/p-r305`,
+  ]) {
+    try {
+      const x = await hol(u);
+      const xpi = x.d?.props?.pageProps || {};
+      log(`\n--- ${x.r.status} ${u} loc=${x.r.headers.get('location')} len=${x.h.length} pageProps=${Object.keys(xpi).join(',')} pi=${Object.keys(xpi.pageInformation || {}).join(',')}`);
+      const t = x.h.indexOf(String(bid)); if (t >= 0) log('  hat bid: …' + x.h.slice(Math.max(0, t - 200), t + 300).replace(/\s+/g, ' '));
+      const br = xpi.pageInformation?.brochures; if (br) log('  brochures: ' + short(br, 1500));
+    } catch (e) { log(`--- ${u}: ${e.message}`); }
   }
 }
 
